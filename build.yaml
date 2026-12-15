@@ -1,0 +1,7 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          # Dates ISO-8601 : UTC et microsecondes conservés, lisibles au dépannage.
+          store_date_time_values_as_text: true
