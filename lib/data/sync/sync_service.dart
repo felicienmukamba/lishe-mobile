@@ -59,6 +59,9 @@ class SyncService {
   /// Opération en cours, `null` au repos.
   final activity = ValueNotifier<SyncDirection?>(null);
 
+  /// Dernier résultat, qu'il vienne de l'utilisateur ou de l'envoi automatique.
+  final lastReport = ValueNotifier<SyncReport?>(null);
+
   Future<void> _last = Future.value();
 
   Future<SyncReport> pull() => _run(SyncDirection.pull, _pull);
@@ -105,6 +108,7 @@ class SyncService {
         recordsCount: report.recordsCount,
         details: report.message,
       );
+      lastReport.value = report;
       return report;
     });
     _last = result.then((_) {}, onError: (_) {});

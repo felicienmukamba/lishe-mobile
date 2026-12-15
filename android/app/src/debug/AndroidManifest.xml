@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Serveur Laravel local en http, en développement uniquement. -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>
