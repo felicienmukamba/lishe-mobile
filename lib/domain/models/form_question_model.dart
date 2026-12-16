@@ -1,4 +1,5 @@
 import 'json_utils.dart';
+import 'question_condition_model.dart';
 
 enum QuestionType {
   shortText('short_text'),
@@ -33,21 +34,61 @@ enum QuestionType {
 }
 
 class QuestionOption {
-  const QuestionOption({required this.value, required this.label});
+  const QuestionOption({required this.value, required this.label, this.weight});
 
   final String value;
   final String label;
 
+  /// Poids de l'option dans les formules et les seuils d'alerte.
+  final double? weight;
+
   factory QuestionOption.fromJson(Map<String, dynamic> json) {
     final value =
         asText(json['value']) ??
-        asText(json['code']) ??
         (throw const FormatException('Option sans valeur'));
-    return QuestionOption(value: value, label: asText(json['label']) ?? value);
+    return QuestionOption(
+      value: value,
+      label: asText(json['label']) ?? value,
+      weight: asDouble(json['score_weight']),
+    );
   }
 }
 
-/// Contraintes issues de `validation_rules_json`.
+/// Seuil d'alerte, ex. « MUAC < 115 : malnutrition aiguë sévère ». Il informe
+/// l'enquêteur sans bloquer la saisie.
+class QuestionAlert {
+  const QuestionAlert({
+    required this.operator,
+    required this.threshold,
+    required this.label,
+    required this.isCritical,
+  });
+
+  final ConditionOperator operator;
+  final double threshold;
+  final String label;
+  final bool isCritical;
+
+  bool matches(double score) => switch (operator) {
+    ConditionOperator.greaterThan => score > threshold,
+    ConditionOperator.equals => score == threshold,
+    _ => score < threshold,
+  };
+
+  static QuestionAlert? fromJson(Map<String, dynamic> json) {
+    final threshold = asDouble(json['value']);
+    final label = asText(json['label']);
+    if (threshold == null || label == null) return null;
+    return QuestionAlert(
+      operator: ConditionOperator.parse(json['operator']),
+      threshold: threshold,
+      label: label,
+      isCritical: json['level'] == 'critical',
+    );
+  }
+}
+
+/// Contraintes issues de `validation_rules`.
 class ValidationRules {
   const ValidationRules({
     this.min,
@@ -55,12 +96,14 @@ class ValidationRules {
     this.minLength,
     this.maxLength,
     this.pattern,
-    this.minSelected,
-    this.maxSelected,
+    this.minSelections,
+    this.maxSelections,
     this.minDate,
     this.maxDate,
-    this.maxAccuracy,
-    this.message,
+    this.unit,
+    this.scaleMinLabel,
+    this.scaleMaxLabel,
+    this.alerts = const [],
   });
 
   final double? min;
@@ -68,34 +111,49 @@ class ValidationRules {
   final int? minLength;
   final int? maxLength;
   final RegExp? pattern;
-  final int? minSelected;
-  final int? maxSelected;
+  final int? minSelections;
+  final int? maxSelections;
 
   /// `YYYY-MM-DD` ou `today` (date de collecte de la fiche).
   final String? minDate;
   final String? maxDate;
+  final String? unit;
+  final String? scaleMinLabel;
+  final String? scaleMaxLabel;
+  final List<QuestionAlert> alerts;
 
-  /// Précision GPS maximale acceptée, en mètres.
-  final double? maxAccuracy;
+  factory ValidationRules.fromJson(Map<String, dynamic> json) =>
+      ValidationRules(
+        min: asDouble(json['min']),
+        max: asDouble(json['max']),
+        minLength: asInt(json['min_length']),
+        maxLength: asInt(json['max_length']),
+        pattern: _pattern(asText(json['pattern'])),
+        minSelections: asInt(json['min_selections']),
+        maxSelections: asInt(json['max_selections']),
+        minDate: asText(json['min_date']),
+        maxDate: asText(json['max_date']),
+        unit: asText(json['unit']),
+        scaleMinLabel: asText(json['scale_min_label']),
+        scaleMaxLabel: asText(json['scale_max_label']),
+        alerts: [
+          for (final alert in asMapList(json['alerts']))
+            ?QuestionAlert.fromJson(alert),
+        ],
+      );
 
-  /// Message personnalisé affiché à la place du message par défaut.
-  final String? message;
-
-  factory ValidationRules.fromJson(Map<String, dynamic> json) {
-    final pattern = asText(json['pattern']);
-    return ValidationRules(
-      min: asDouble(json['min']),
-      max: asDouble(json['max']),
-      minLength: asInt(json['min_length']),
-      maxLength: asInt(json['max_length']),
-      pattern: pattern == null ? null : RegExp(pattern),
-      minSelected: asInt(json['min_selected']),
-      maxSelected: asInt(json['max_selected']),
-      minDate: asText(json['min_date']),
-      maxDate: asText(json['max_date']),
-      maxAccuracy: asDouble(json['max_accuracy']),
-      message: asText(json['message']),
-    );
+  /// Comme au serveur, le motif doit couvrir tout le texte. Certaines syntaxes
+  /// PHP n'existent pas en Dart : le contrôle n'a alors lieu qu'à l'envoi.
+  static RegExp? _pattern(String? source) {
+    if (source == null) return null;
+    for (final unicode in const [true, false]) {
+      try {
+        return RegExp('^(?:$source)\$', unicode: unicode);
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
   }
 }
 
@@ -106,10 +164,10 @@ class FormQuestionModel {
     required this.type,
     required this.label,
     this.hint,
-    this.unit,
     this.isRequired = false,
     this.options = const [],
     this.rules = const ValidationRules(),
+    this.conditions = const [],
     this.formula,
   });
 
@@ -120,34 +178,35 @@ class FormQuestionModel {
   final QuestionType type;
   final String label;
   final String? hint;
-  final String? unit;
   final bool isRequired;
   final List<QuestionOption> options;
   final ValidationRules rules;
+  final List<QuestionConditionModel> conditions;
 
-  /// Formule des questions `calculated`, ex. `{poids} / pow({taille} / 100, 2)`.
+  /// Formule des questions `calculated`.
   final String? formula;
 
-  /// Bornes de l'échelle quand `rating_likert` n'a pas d'options explicites.
+  String? get unit => rules.unit;
+
+  /// Bornes de l'échelle `rating_likert`.
   int get ratingMin => (rules.min ?? 1).toInt();
   int get ratingMax => (rules.max ?? 5).toInt();
 
-  String optionLabel(String value) => options
-      .firstWhere(
-        (o) => o.value == value,
-        orElse: () => QuestionOption(value: value, label: value),
-      )
-      .label;
+  String optionLabel(String value) =>
+      options.where((o) => o.value == value).firstOrNull?.label ?? value;
 
-  factory FormQuestionModel.fromJson(Map<String, dynamic> json) {
+  factory FormQuestionModel.fromJson(
+    Map<String, dynamic> json,
+    Map<int, String> codesById,
+  ) {
     final id = requireInt(json['id'], 'question.id');
-    final code = asText(json['code']) ?? 'q$id';
-    final type = QuestionType.parse(json['type']);
+    final code = codesById[id]!;
+    final type = QuestionType.parse(json['question_type']);
     final options = [
-      for (final option in sortByOrder(asMapList(json['options'])))
+      for (final option in asMapList(json['options']))
         QuestionOption.fromJson(option),
     ];
-    final formula = asText(json['formula']);
+    final formula = asText(json['calculation_formula']);
     if (type.hasOptions && options.isEmpty) {
       throw FormatException('Question « $code » : aucune option de réponse');
     }
@@ -159,24 +218,15 @@ class FormQuestionModel {
       code: code,
       type: type,
       label: asText(json['label']) ?? code,
-      hint: asText(json['hint']),
-      unit: asText(json['unit']),
+      hint: asText(json['help_text']),
       isRequired: asBool(json['is_required']),
       options: options,
-      rules: ValidationRules.fromJson(asMap(json['validation_rules_json'])),
+      rules: ValidationRules.fromJson(asMap(json['validation_rules'])),
+      conditions: [
+        for (final condition in asMapList(json['conditions']))
+          QuestionConditionModel.fromJson(condition, codesById),
+      ],
       formula: formula,
     );
   }
-}
-
-/// Tri stable sur le champ `order` (List.sort n'est pas stable en Dart).
-List<Map<String, dynamic>> sortByOrder(List<Map<String, dynamic>> items) {
-  final indexed = items.indexed.toList()
-    ..sort((a, b) {
-      final byOrder = (asInt(a.$2['order']) ?? a.$1).compareTo(
-        asInt(b.$2['order']) ?? b.$1,
-      );
-      return byOrder != 0 ? byOrder : a.$1.compareTo(b.$1);
-    });
-  return [for (final (_, item) in indexed) item];
 }

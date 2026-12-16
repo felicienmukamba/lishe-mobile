@@ -40,26 +40,25 @@ class LisheApi {
   Future<LoginResult> login({
     required String email,
     required String password,
+    required String deviceId,
   }) async {
     try {
       final body = await _send(
         () => _dio.post<Object?>(
           '/auth/login',
-          data: {
-            'email': email,
-            'password': password,
-            'device_name': Platform.operatingSystem,
-          },
+          data: {'email': email, 'password': password, 'device_id': deviceId},
         ),
       );
       return LoginResult.fromJson(body);
-    } on SessionExpiredException {
-      throw const AuthException('E-mail ou mot de passe incorrect.');
     } on ServerException catch (e) {
-      if (e.statusCode == 422 || e.statusCode == 403) {
-        throw AuthException(e.message);
-      }
-      rethrow;
+      throw switch (e.statusCode) {
+        422 => const AuthException('E-mail ou mot de passe incorrect.'),
+        403 => AuthException(e.message),
+        429 => const AuthException(
+          'Trop de tentatives. Réessayez dans une minute.',
+        ),
+        _ => e,
+      };
     }
   }
 
@@ -79,35 +78,35 @@ class LisheApi {
         '/sync/pull',
         queryParameters: {'last_synced_at': ?lastSyncedAt},
       ),
+      waitsForQuota: true,
     );
     return PullPayload.fromJson(body);
   }
 
-  Future<PushResult> push({
-    required List<Map<String, Object?>> subjects,
-    required List<Map<String, Object?>> responses,
-  }) async {
+  /// Verdict du serveur pour chaque fiche, par `client_uuid`.
+  Future<Map<String, PushItemResult>> push(
+    List<Map<String, Object?>> batch,
+  ) async {
     final body = await _send(
-      () => _dio.post<Object?>(
-        '/sync/push',
-        data: {'subjects': subjects, 'responses': responses},
-      ),
+      () => _dio.post<Object?>('/sync/push', data: {'batch': batch}),
+      waitsForQuota: true,
     );
-    return PushResult.fromJson(body);
+    return {
+      for (final item in asMapList(body['results']))
+        '${item['client_uuid']}': PushItemResult.fromJson(item),
+    };
   }
 
   Future<void> uploadAttachment({
     required String clientUuid,
     required int questionId,
-    required String questionCode,
     required File file,
   }) => _send(
     () async => _dio.post<Object?>(
       '/sync/attachments',
       data: FormData.fromMap({
         'client_uuid': clientUuid,
-        'question_id': questionId,
-        'question_code': questionCode,
+        'form_question_id': questionId,
         'file': await MultipartFile.fromFile(
           file.path,
           filename: file.uri.pathSegments.last,
@@ -115,23 +114,29 @@ class LisheApi {
         ),
       }),
     ),
+    waitsForQuota: true,
   );
 
+  /// [waitsForQuota] : le serveur limite le nombre de requêtes par minute, ce
+  /// qu'un envoi de nombreuses photos atteint. On patiente alors une fois le
+  /// temps demandé au lieu d'échouer.
   Future<Map<String, dynamic>> _send(
-    Future<Response<Object?>> Function() request,
-  ) async {
+    Future<Response<Object?>> Function() request, {
+    bool waitsForQuota = false,
+  }) async {
     final Response<Object?> response;
     try {
       response = await request();
     } on DioException catch (e) {
+      if (waitsForQuota && e.response?.statusCode == 429) {
+        final delay = asInt(e.response!.headers.value('retry-after')) ?? 60;
+        await Future<void>.delayed(Duration(seconds: delay.clamp(0, 60)));
+        return _send(request);
+      }
       throw _translate(e);
     }
     final body = response.data;
-    if (body is Map) {
-      // Les API Resources Laravel enveloppent leur contenu dans `data`.
-      final data = body['data'];
-      return (data is Map ? data : body).cast<String, dynamic>();
-    }
+    if (body is Map) return body.cast<String, dynamic>();
     if (body == null || body == '') return const {};
     // Typiquement la page HTML d'un portail Wi-Fi captif.
     throw const NetworkException(
@@ -148,6 +153,9 @@ class LisheApi {
       return const NetworkException(
         'Le serveur est momentanément indisponible. Réessayez plus tard.',
       );
+    }
+    if (status == 429) {
+      return ServerException(status, 'Serveur trop sollicité. Réessayez.');
     }
     final body = response.data;
     final message = body is Map ? asText(body['message']) : null;

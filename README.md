@@ -2,18 +2,20 @@
 
 Application Flutter de collecte de données terrain (MEAL, nutrition), utilisable
 entièrement hors ligne. Elle se synchronise avec le backoffice Laravel par
-`/api/v1`, selon le [contrat d'API](docs/API_CONTRACT.md).
+`/api/v1`, décrit dans [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
 ## Démarrer
 
+Démarrer d'abord le backoffice (`php artisan serve`) avec son jeu de
+démonstration, puis :
+
 ```
 flutter pub get
-dart run tool/mock_server.dart
 flutter run
 ```
 
-Le serveur de test remplace l'API tant qu'elle n'existe pas : n'importe quel
-e-mail, mot de passe `secret`. Par défaut, l'application appelle
+Les comptes de démonstration sont dans `database/seeders/DemoSeeder.php` du
+backoffice (`enqueteur1@demo.test`, par exemple). Par défaut, l'application appelle
 `http://10.0.2.2:8000/api/v1`, c'est-à-dire le port 8000 de la machine vu de
 l'émulateur Android. Pour un autre serveur :
 
@@ -29,7 +31,14 @@ Après une modification de `lib/data/local/tables.dart` :
 dart run build_runner build
 ```
 
-Vérifications : `flutter analyze` et `flutter test`.
+Vérifications : `flutter analyze` et `flutter test`. Pour essayer aussi la vraie
+API (des fiches y sont créées : utilisez une base jetable), définissez
+`LISHE_API_URL`. Sous PowerShell :
+
+```
+$env:LISHE_API_URL = 'http://127.0.0.1:8000/api/v1'
+flutter test test/e2e
+```
 
 ## Organisation
 
@@ -53,6 +62,8 @@ Vérifications : `flutter analyze` et `flutter test`.
 - Une fiche n'est `synced` que si le serveur la confirme par son `client_uuid`.
   Un envoi interrompu repasse en `ready_to_sync`.
 - Une fiche en erreur garde ses réponses et affiche le motif du serveur.
+- Une fiche rejetée par le superviseur repasse en `error` avec son commentaire ;
+  corrigée, elle remplace la version du serveur.
 - Un brouillon se termine avec la version du formulaire dans laquelle il a
   commencé.
 - Les photos partent après leur fiche, une par une.

@@ -4,8 +4,9 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
-/// Serveur en mémoire respectant `docs/API_CONTRACT.md`, branché sous Dio.
-/// Les tests passent ainsi par le vrai client HTTP.
+/// Serveur en mémoire au format de l'API Laravel, branché sous Dio : les tests
+/// passent ainsi par le vrai client HTTP. `test/e2e/real_api_test.dart` vérifie,
+/// contre le vrai backoffice, que ce format est le bon.
 class FakeServer implements HttpClientAdapter {
   bool online = true;
 
@@ -15,10 +16,13 @@ class FakeServer implements HttpClientAdapter {
   int userId = 7;
 
   Map<String, dynamic> pullBody = {
-    'server_time': '2026-12-15T08:00:00.123456Z',
-    'zones': <Object>[],
+    'server_time': '2026-12-15T08:00:00Z',
+    'is_delta': false,
     'surveys': <Object>[],
+    'active_survey_ids': <Object>[],
+    'intervention_zones': <Object>[],
     'subjects': <Object>[],
+    'response_statuses': <Object>[],
   };
 
   /// `client_uuid` -> erreurs de validation renvoyées pour cette fiche.
@@ -27,12 +31,16 @@ class FakeServer implements HttpClientAdapter {
   /// Fiches dont la présence fait échouer le lot entier avec ce code HTTP.
   final poison = <String, int>{};
 
-  /// `local_uuid` -> identifiant d'une entité que le serveur connaît déjà.
-  final knownSubjects = <String, int>{};
+  /// Fiches que le serveur n'arrive momentanément pas à enregistrer.
+  final temporaryFailures = <String>{};
+
+  /// Identifiants des questions dont la photo est refusée.
   final failingAttachments = <String>{};
 
+  /// Nombre de requêtes à refuser pour dépassement de quota.
+  int throttled = 0;
+
   final responses = <String, Map<String, dynamic>>{};
-  final subjects = <String, int>{};
   final attachments = <String>[];
   final requests = <RequestOptions>[];
   int logoutCalls = 0;
@@ -66,44 +74,49 @@ class FakeServer implements HttpClientAdapter {
   ResponseBody _route(RequestOptions options) {
     if (options.path == '/auth/login') {
       final data = options.data as Map;
-      if (data['password'] != 'secret') {
-        return _json(422, {'message': 'Identifiants incorrects.'});
+      if (data['device_id'] == null || data['password'] != 'secret') {
+        return _json(422, {
+          'message': 'These credentials do not match our records.',
+        });
       }
       return _json(200, {
-        'data': {
-          'token': 'tok-$userId',
-          'user': {
-            'id': userId,
-            'organization_id': 1,
-            'name': 'Agent $userId',
-            'email': data['email'],
-            'role': 'enumerator',
-          },
-          'zones': [
-            {'id': 1, 'name': 'Goma'},
-          ],
+        'token': 'tok-$userId',
+        'token_type': 'Bearer',
+        'user': {
+          'id': userId,
+          'name': 'Agent $userId',
+          'email': data['email'],
+          'phone': null,
+          'role': 'enumerator',
+          'organization': {'id': 1, 'name': 'ONG', 'code': 'ONG'},
+          'intervention_zone_ids': [1],
         },
       });
     }
     if (!tokenValid || options.headers['Authorization'] == null) {
       return _json(401, {'message': 'Unauthenticated.'});
     }
+    if (throttled > 0) {
+      throttled--;
+      return _json(429, {'message': 'Too Many Attempts.'}, retryAfter: 0);
+    }
     switch (options.path) {
       case '/auth/logout':
         logoutCalls++;
-        return ResponseBody.fromString('', 204);
+        return _json(200, {'message': 'Déconnexion effectuée.'});
       case '/sync/pull':
-        return _json(200, {'data': pullBody});
+        return _json(200, pullBody);
       case '/sync/push':
         return _push(options.data as Map);
       case '/sync/attachments':
         final fields = {
           for (final f in (options.data as FormData).fields) f.key: f.value,
         };
-        if (failingAttachments.contains(fields['question_code'])) {
-          return _json(413, {'message': 'Fichier trop volumineux.'});
+        final question = fields['form_question_id'];
+        if (failingAttachments.contains(question)) {
+          return _json(422, {'message': 'Fichier trop volumineux.'});
         }
-        attachments.add('${fields['client_uuid']}/${fields['question_code']}');
+        attachments.add('${fields['client_uuid']}/$question');
         return _json(201, {'status': 'synced'});
     }
     return _json(404, {'message': 'Route inconnue'});
@@ -112,52 +125,50 @@ class FakeServer implements HttpClientAdapter {
   ResponseBody _push(Map<dynamic, dynamic> data) {
     // Aller-retour JSON : garantit que la charge utile est sérialisable.
     final body = jsonDecode(jsonEncode(data)) as Map<String, dynamic>;
-    final items = (body['responses'] as List).cast<Map<String, dynamic>>();
+    final items = (body['batch'] as List).cast<Map<String, dynamic>>();
     for (final item in items) {
       final status = poison[item['client_uuid']];
       if (status != null) return _json(status, {'message': 'Lot refusé'});
     }
     return _json(200, {
-      'data': {
-        'subjects': [
-          for (final s in (body['subjects'] as List).cast<Map>())
-            {
-              'local_uuid': s['local_uuid'],
-              'status': 'synced',
-              'id': subjects[s['local_uuid'] as String] ??=
-                  knownSubjects[s['local_uuid']] ?? _nextId++,
-            },
-        ],
-        'responses': [for (final item in items) _store(item)],
-      },
+      'results': [for (final item in items) _store(item)],
+      'summary': {'received': items.length},
     });
   }
 
   Map<String, Object?> _store(Map<String, dynamic> item) {
     final uuid = item['client_uuid'] as String;
-    final errors = invalid[uuid];
-    if (errors != null) {
-      return {
-        'client_uuid': uuid,
-        'status': 'validation_error',
-        'message': 'Données invalides.',
-        'errors': errors,
-      };
-    }
-    final isDuplicate = responses.containsKey(uuid);
-    responses[uuid] ??= item;
-    return {
+    Map<String, Object?> result(String status, [Object errors = const []]) => {
       'client_uuid': uuid,
-      'status': isDuplicate ? 'duplicate' : 'synced',
-      'id': _nextId++,
+      'status': status,
+      'response_id': status == 'synced' ? _nextId++ : null,
+      'review_status': 'pending_review',
+      'pending_attachments': <int>[],
+      // PHP sérialise un tableau vide en liste.
+      'errors': errors,
     };
+    if (temporaryFailures.contains(uuid)) {
+      return result('server_error', {
+        'server': ['Erreur temporaire du serveur.'],
+      });
+    }
+    if (invalid[uuid] case final errors?) {
+      return result('validation_error', errors);
+    }
+    if (responses.containsKey(uuid) && item['is_correction'] != true) {
+      return result('duplicate');
+    }
+    responses[uuid] = item;
+    return result('synced');
   }
 
-  static ResponseBody _json(int status, Object body) => ResponseBody.fromString(
-    jsonEncode(body),
-    status,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  static ResponseBody _json(int status, Object body, {int? retryAfter}) =>
+      ResponseBody.fromString(
+        jsonEncode(body),
+        status,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+          if (retryAfter != null) 'retry-after': ['$retryAfter'],
+        },
+      );
 }

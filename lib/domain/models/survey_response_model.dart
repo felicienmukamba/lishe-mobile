@@ -29,6 +29,7 @@ class SurveyResponseModel {
     this.errorMessage,
     this.pendingAttachments = 0,
     this.lastSectionIndex = 0,
+    this.isCorrection = false,
   });
 
   final String clientUuid;
@@ -46,6 +47,9 @@ class SurveyResponseModel {
   /// Photos présentes sur l'appareil et pas encore reçues par le serveur.
   final int pendingAttachments;
   final int lastSectionIndex;
+
+  /// Rejetée par un superviseur : le serveur en garde la version d'origine.
+  final bool isCorrection;
 
   bool get isFullySynced =>
       status == SyncStatus.synced && pendingAttachments == 0;

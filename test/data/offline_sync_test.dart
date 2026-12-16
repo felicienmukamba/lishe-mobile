@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/errors/app_exception.dart';
+import 'package:mobile/data/local/app_database.dart';
 import 'package:mobile/data/sync/sync_service.dart';
 import 'package:mobile/domain/models/gps_point.dart';
 import 'package:mobile/domain/models/subject_model.dart';
@@ -17,12 +19,13 @@ void main() {
   setUp(() async {
     env = TestEnv();
     server = env.server;
-    server.pullBody['zones'] = [
+    server.pullBody['intervention_zones'] = [
       {'id': 1, 'name': 'Goma'},
       {'id': 2, 'parent_id': 1, 'name': 'Himbi'},
       {'id': 3, 'name': 'Bukavu'},
     ];
     server.pullBody['surveys'] = [demoSurvey()];
+    server.pullBody['active_survey_ids'] = [1];
     server.pullBody['subjects'] = [
       {
         'id': 5,
@@ -30,13 +33,14 @@ void main() {
         'display_label': 'Élodie Kahindo',
         'subject_type': 'child',
         'intervention_zone_id': 2,
-        'last_baseline_summary_json': {
-          'response_id': 88,
-          'collected_at': '2026-11-01T09:00:00Z',
-          'items': [
-            {'label': 'Poids', 'value': '8,4 kg'},
-          ],
-        },
+        'metadata': null,
+        'history': [
+          {
+            'client_uuid': 'b1',
+            'survey_id': 1,
+            'collected_at': '2026-11-01T09:00:00Z',
+          },
+        ],
       },
     ];
     await env.auth.login('agent@ong.test', 'secret');
@@ -54,6 +58,7 @@ void main() {
     final uuid = await env.responses.createDraft(
       survey: survey,
       subject: subject,
+      zoneId: 1,
     );
     await env.responses.finalize(uuid, schema: schema, answers: answers);
     return uuid;
@@ -70,22 +75,43 @@ void main() {
 
       server.pullBody = {
         'server_time': '2026-12-16T08:00:00Z',
-        'zones': <Object>[],
+        'is_delta': true,
+        'intervention_zones': [
+          {'id': 1, 'name': 'Goma'},
+          {'id': 2, 'parent_id': 1, 'name': 'Himbi'},
+        ],
         'surveys': <Object>[],
+        'active_survey_ids': [1],
         'subjects': <Object>[],
-        'deleted': {
-          'zone_ids': [3],
-        },
+        'response_statuses': <Object>[],
       };
       await pull();
       final calls = server.callsTo('/sync/pull');
       expect(calls[0].queryParameters, isEmpty);
       expect(
         calls[1].queryParameters['last_synced_at'],
-        '2026-12-15T08:00:00.123456Z',
+        '2026-12-15T08:00:00Z',
       );
       expect(await env.surveys.watchOpenSurveys().first, hasLength(1));
       expect(await env.surveys.zones(), hasLength(2));
+      expect(await env.subjects.search('elodie'), hasLength(1));
+
+      // Enquête et zone retirées à l'enquêteur : elles partent de l'appareil.
+      server.pullBody = {
+        ...server.pullBody,
+        'active_survey_ids': <Object>[],
+        'intervention_zones': <Object>[],
+      };
+      await pull();
+      expect(await env.surveys.watchOpenSurveys().first, isEmpty);
+      expect(await env.subjects.search('elodie'), isEmpty);
+    });
+
+    test('objectif et type d\'entité viennent du serveur', () async {
+      await pull();
+      final survey = (await env.surveys.findSurvey(1))!;
+      expect(survey.targetSubmissions, 50);
+      expect(survey.subjectType, 'child');
     });
 
     test('hors ligne : échec journalisé, données intactes', () async {
@@ -106,15 +132,12 @@ void main() {
           versionId: 20,
           schema: {
             'sections': [
-              {
-                'questions': [
-                  {'id': 1, 'type': 'signature'},
-                ],
-              },
+              section('A', [question(1, 'a', 'signature')]),
             ],
           },
         ),
       ];
+      server.pullBody['active_survey_ids'] = [1, 2];
       final report = await pull();
       expect(report.outcome, SyncOutcome.partial);
       expect(report.message, contains('signature'));
@@ -159,16 +182,61 @@ void main() {
       expect(await count('%'), 0);
     });
 
-    test('le suivi référence la collecte précédente', () async {
+    test('rappel de la collecte précédente', () async {
       await pull();
       final subject = (await env.subjects.search('elodie')).single;
-      expect(subject.baselineItems, [('Poids', '8,4 kg')]);
+      // Faite ailleurs : seule sa date est connue.
+      final remote = (await env.responses.previousOf(subject))!;
+      expect(remote.collectedAt, DateTime.utc(2026, 11, 1, 9));
+      expect(remote.items, isEmpty);
+
+      // Faite ici, même pas encore envoyée : ses valeurs sont rappelées.
       final uuid = await readyResponse(subject: subject);
+      final local = (await env.responses.previousOf(subject))!;
+      expect(local.items, [
+        ('Sexe de l\'enfant', 'Fille'),
+        ('Poids', '8 kg'),
+        ('Périmètre brachial', '120 mm'),
+      ]);
+      final excluded = await env.responses.previousOf(subject, excluding: uuid);
+      expect(excluded!.items, isEmpty);
+
       await env.sync.push();
-      final sent = server.responses[uuid]!;
-      expect(sent['parent_response_id'], 88);
-      expect(sent['subject_id'], 5);
-      expect(sent['subject_local_uuid'], isNull);
+      final sent = server.responses[uuid]!['subject'] as Map;
+      expect(sent['external_code'], 'ENF-005');
+    });
+
+    test('valeurs d\'une collecte faite sur un autre téléphone', () async {
+      final subject = (server.pullBody['subjects'] as List).first as Map;
+      subject['previous_collection'] = {
+        'client_uuid': 'b1',
+        'survey_id': 1,
+        'collected_at': '2026-11-01T09:00:00Z',
+        'items': [
+          {'code': 'pb', 'label': 'Périmètre brachial', 'value': '112 mm'},
+        ],
+      };
+      Future<PreviousCollection?> previous({String? excluding}) async {
+        await pull();
+        return env.responses.previousOf(
+          (await env.subjects.search('elodie')).single,
+          excluding: excluding,
+        );
+      }
+
+      expect((await previous())!.items, [('Périmètre brachial', '112 mm')]);
+      expect(await previous(excluding: 'b1'), isNull);
+
+      // Collecte plus récente sans valeurs : celles de l'ancienne ne doivent
+      // pas s'afficher sous sa date.
+      (subject['history'] as List).add({
+        'client_uuid': 'b2',
+        'survey_id': 9,
+        'collected_at': '2026-11-20T09:00:00Z',
+      });
+      final latest = (await previous())!;
+      expect(latest.collectedAt, DateTime.utc(2026, 11, 20, 9));
+      expect(latest.items, isEmpty);
     });
 
     test('créée hors ligne : envoyée avec sa fiche puis rattachée', () async {
@@ -177,25 +245,47 @@ void main() {
         displayLabel: 'Nouveau',
         subjectType: 'child',
       );
+      expect(subject.externalCode, matches(r'^TEL-[0-9A-F]{12}$'));
       final uuid = await readyResponse(subject: subject);
       await env.sync.push();
-      expect(server.responses[uuid]!['subject_local_uuid'], subject.localUuid);
-      final synced = (await env.subjects.find(subject.localUuid))!;
-      expect(synced.isSynced, true);
-      expect(synced.id, server.subjects[subject.localUuid]);
+      expect(server.responses[uuid]!['subject'], {
+        'external_code': subject.externalCode,
+        'display_label': 'Nouveau',
+        'subject_type': 'child',
+      });
+      expect((await env.subjects.find(subject.localUuid))!.isSynced, true);
       expect(await env.responses.countUnsynced(), 0);
+
+      // Le serveur la renvoie avec son identifiant : pas de doublon.
+      (server.pullBody['subjects'] as List).add({
+        'id': 90,
+        'external_code': subject.externalCode,
+        'display_label': 'Nouveau',
+        'subject_type': 'child',
+        'intervention_zone_id': 1,
+        'history': <Object>[],
+      });
+      await pull();
+      expect(
+        (await env.subjects.search('nouveau')).single.localUuid,
+        subject.localUuid,
+      );
     });
 
-    test('déjà connue du serveur : fusionnée sans perdre la fiche', () async {
+    test('code déjà pris sur le serveur : signalé, fiche gardée', () async {
+      final subjects = server.pullBody['subjects'];
+      server.pullBody['subjects'] = <Object>[];
       await pull();
       final subject = await env.subjects.create(
-        displayLabel: 'Elodie K.',
+        displayLabel: 'Baraka',
         subjectType: 'child',
+        externalCode: 'ENF-005',
       );
-      server.knownSubjects[subject.localUuid] = 5;
       final uuid = await readyResponse(subject: subject);
-      await env.sync.push();
-      expect(await env.subjects.find(subject.localUuid), isNull);
+      server.pullBody['subjects'] = subjects;
+      final report = await pull();
+      expect(report.message, contains('Le code ENF-005 existe déjà'));
+      expect(await env.subjects.search(''), hasLength(1));
       expect((await env.responses.find(uuid))!.subjectLabel, 'Élodie Kahindo');
     });
   });
@@ -238,7 +328,7 @@ void main() {
       expect(await statusOf(good), SyncStatus.synced);
       final rejected = (await env.responses.find(bad))!;
       expect(rejected.status, SyncStatus.error);
-      expect(rejected.errorMessage, contains('pb : Valeur incohérente.'));
+      expect(rejected.errorMessage, 'Valeur incohérente.');
 
       final schema = await env.surveys.loadSchema(10);
       expect(await env.responses.loadAnswers(bad, schema), {
@@ -265,6 +355,73 @@ void main() {
       expect(server.responses, hasLength(6));
       expect(await statusOf(uuids[3]), SyncStatus.error);
       expect(await statusOf(uuids[6]), SyncStatus.readyToSync);
+    });
+
+    test('panne passagère sur une fiche : renvoyée plus tard', () async {
+      final uuid = await readyResponse();
+      server.temporaryFailures.add(uuid);
+      expect((await env.sync.push()).outcome, SyncOutcome.failed);
+      expect(await statusOf(uuid), SyncStatus.readyToSync);
+      server.temporaryFailures.clear();
+      await env.sync.push();
+      expect(await statusOf(uuid), SyncStatus.synced);
+    });
+
+    test('quota de requêtes atteint : on patiente puis on reprend', () async {
+      final uuid = await readyResponse();
+      server.throttled = 1;
+      expect((await env.sync.push()).outcome, SyncOutcome.success);
+      expect(await statusOf(uuid), SyncStatus.synced);
+    });
+
+    test('fiche rejetée par le superviseur : corrigée et renvoyée', () async {
+      final source = File('${env.documents.path}/source.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
+      Future<String> photo(String folder) => env.attachments.import(
+        source,
+        clientUuid: folder,
+        questionCode: 'photo',
+      );
+      final uuid = await readyResponse(
+        answers: {'sexe': 'F', 'photo': await photo('avant')},
+      );
+      await env.sync.push();
+      expect(server.attachments, hasLength(1));
+
+      server.pullBody['response_statuses'] = [
+        {
+          'client_uuid': uuid,
+          'survey_id': 1,
+          'review_status': 'rejected',
+          'review_comment': 'Reprendre la mesure.',
+        },
+      ];
+      final report = await pull();
+      expect(report.message, contains('1 fiche(s) rejetée(s) à corriger.'));
+      final rejected = (await env.responses.find(uuid))!;
+      expect(rejected.status, SyncStatus.error);
+      expect(rejected.errorMessage, contains('Reprendre la mesure.'));
+      // Le serveur la possède : la supprimer ici n'aurait pas de sens.
+      await expectLater(
+        env.responses.delete(uuid),
+        throwsA(isA<LocalException>()),
+      );
+
+      await env.responses.beginEdit(uuid);
+      await env.responses.finalize(
+        uuid,
+        schema: await env.surveys.loadSchema(10),
+        answers: {'sexe': 'M', 'photo': await photo('apres')},
+      );
+      // Un pull ne doit pas remettre en cause la correction en attente.
+      await pull();
+      expect(await statusOf(uuid), SyncStatus.readyToSync);
+      await env.sync.push();
+      expect(server.responses[uuid]!['is_correction'], true);
+      expect(server.attachments, hasLength(2));
+      final corrected = (await env.responses.find(uuid))!;
+      expect(corrected.isFullySynced, true);
+      expect(corrected.isCorrection, false);
     });
 
     test('jeton expiré : rien n\'est perdu, reconnexion demandée', () async {
@@ -312,7 +469,7 @@ void main() {
       }
 
       final uuid = await withPhoto();
-      server.failingAttachments.add('photo');
+      server.failingAttachments.add('8');
       final report = await env.sync.push();
       expect(report.outcome, SyncOutcome.partial);
       var response = (await env.responses.find(uuid))!;
@@ -324,7 +481,7 @@ void main() {
       await env.sync.push();
       response = (await env.responses.find(uuid))!;
       expect(response.isFullySynced, true);
-      expect(server.attachments, ['$uuid/photo']);
+      expect(server.attachments, ['$uuid/8']);
       expect(server.responses, hasLength(1));
     });
 
@@ -336,7 +493,7 @@ void main() {
         'symptomes': ['fievre', 'toux'],
         'poids': 8.25,
         'pb': 120,
-        'statut': 'Modérée',
+        'pb_cm': 12,
         'satisfaction': 4,
         'heure': '14:05',
       };
@@ -355,17 +512,33 @@ void main() {
       expect(loaded.remove('position'), isA<GpsPoint>());
       expect(loaded, answers);
       await env.sync.push();
-      expect(server.responses[uuid]!['gps_lat'], -1.67);
+      final response = server.responses[uuid]!;
+      expect(response['gps'], {'lat': -1.67, 'lng': 29.22, 'accuracy': 6});
+      expect(response['intervention_zone_id'], 1);
+      expect(response['collected_at'], matches(r'[+-]\d{2}:\d{2}$'));
       final sent = {
-        for (final a in server.responses[uuid]!['answers'] as List)
-          (a as Map)['question_code']: a,
+        for (final a in response['answers'] as List)
+          (a as Map)['form_question_id']: a['value'],
       };
-      expect(sent['symptomes']!['value_json'], ['fievre', 'toux']);
-      expect(sent['malade']!['value_number'], 0);
+      expect(sent[1], 'M');
+      expect(sent[3], 0);
+      expect(sent[4], ['fievre', 'toux']);
+      expect(sent[5], 8.25);
+      expect(sent[9], {'lat': -1.67, 'lng': 29.22, 'accuracy': 6});
     });
   });
 
   group('Session', () {
+    test('même identifiant d\'appareil à chaque connexion', () async {
+      await env.auth.login('agent@ong.test', 'secret');
+      final ids = [
+        for (final call in server.callsTo('/auth/login'))
+          (call.data as Map)['device_id'],
+      ];
+      expect(ids, hasLength(2));
+      expect(ids.toSet(), hasLength(1));
+    });
+
     test('verrouillage et reprise hors ligne', () async {
       server.online = false;
       await env.auth.logout();
@@ -404,6 +577,26 @@ void main() {
       expect((await env.auth.currentSession())!.userId, 8);
       expect(await env.responses.watchAll().first, isEmpty);
     });
+  });
+
+  test('base d\'une version précédente : recréée au bon format', () async {
+    final file = File('${env.documents.path}/ancienne.sqlite');
+    AppDatabase open(int? version) => AppDatabase(
+      NativeDatabase(
+        file,
+        setup: version == null
+            ? null
+            : (db) => db.execute('PRAGMA user_version = $version'),
+      ),
+    );
+    final old = open(null);
+    await old.writeSetting('cle', 'valeur');
+    await old.customStatement('DROP TABLE local_answers');
+    await old.close();
+    final upgraded = open(1);
+    expect(await upgraded.readSetting('cle'), isNull);
+    expect(await upgraded.select(upgraded.localAnswers).get(), isEmpty);
+    await upgraded.close();
   });
 
   test('sauvegarde automatique : la photo remplacée est supprimée', () async {

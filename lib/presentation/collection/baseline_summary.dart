@@ -6,31 +6,34 @@ import '../widgets/common.dart';
 
 /// Rappel de la collecte précédente d'une entité suivie.
 class BaselineSummary extends StatelessWidget {
-  const BaselineSummary(this.subject, {super.key});
+  const BaselineSummary(this.previous, {super.key});
 
-  final SubjectModel subject;
+  final PreviousCollection? previous;
 
   @override
   Widget build(BuildContext context) {
-    final items = subject.baselineItems;
-    if (items.isEmpty) {
+    final previous = this.previous;
+    if (previous == null) {
       return const Text(
         'Aucune collecte précédente connue pour cette entité.',
         style: TextStyle(color: AppColors.muted),
       );
     }
-    final date = subject.baselineCollectedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          date == null
-              ? 'Collecte précédente'
-              : 'Collecte précédente, ${formatDate(date)}',
+          'Collecte précédente, ${formatDate(previous.collectedAt)}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
-        for (final (label, value) in items)
+        if (previous.items.isEmpty)
+          const Text(
+            'Les valeurs de cette collecte ne sont pas disponibles sur ce '
+            'téléphone.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        for (final (label, value) in previous.items)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
             child: Row(

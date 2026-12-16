@@ -940,17 +940,6 @@ class $LocalSurveysTable extends LocalSurveys
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _organizationIdMeta = const VerificationMeta(
-    'organizationId',
-  );
-  @override
-  late final GeneratedColumn<int> organizationId = GeneratedColumn<int>(
-    'organization_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
@@ -1002,15 +991,6 @@ class $LocalSurveysTable extends LocalSurveys
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _statusMeta = const VerificationMeta('status');
-  @override
-  late final GeneratedColumn<String> status = GeneratedColumn<String>(
-    'status',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
   static const VerificationMeta _surveyVersionIdMeta = const VerificationMeta(
     'surveyVersionId',
   );
@@ -1055,32 +1035,30 @@ class $LocalSurveysTable extends LocalSurveys
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
+  static const VerificationMeta _subjectTypeMeta = const VerificationMeta(
+    'subjectType',
   );
   @override
-  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-    'updated_at',
+  late final GeneratedColumn<String> subjectType = GeneratedColumn<String>(
+    'subject_type',
     aliasedName,
     true,
-    type: DriftSqlType.dateTime,
+    type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
   @override
   List<GeneratedColumn> get $columns => [
     id,
-    organizationId,
     title,
     description,
     domain,
     surveyType,
     parentSurveyId,
-    status,
     surveyVersionId,
     versionNumber,
     schemaSnapshotJson,
     targetSubmissions,
-    updatedAt,
+    subjectType,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1096,15 +1074,6 @@ class $LocalSurveysTable extends LocalSurveys
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('organization_id')) {
-      context.handle(
-        _organizationIdMeta,
-        organizationId.isAcceptableOrUnknown(
-          data['organization_id']!,
-          _organizationIdMeta,
-        ),
-      );
     }
     if (data.containsKey('title')) {
       context.handle(
@@ -1145,14 +1114,6 @@ class $LocalSurveysTable extends LocalSurveys
           _parentSurveyIdMeta,
         ),
       );
-    }
-    if (data.containsKey('status')) {
-      context.handle(
-        _statusMeta,
-        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_statusMeta);
     }
     if (data.containsKey('survey_version_id')) {
       context.handle(
@@ -1196,10 +1157,13 @@ class $LocalSurveysTable extends LocalSurveys
         ),
       );
     }
-    if (data.containsKey('updated_at')) {
+    if (data.containsKey('subject_type')) {
       context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+        _subjectTypeMeta,
+        subjectType.isAcceptableOrUnknown(
+          data['subject_type']!,
+          _subjectTypeMeta,
+        ),
       );
     }
     return context;
@@ -1215,10 +1179,6 @@ class $LocalSurveysTable extends LocalSurveys
         DriftSqlType.int,
         data['${effectivePrefix}id'],
       )!,
-      organizationId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}organization_id'],
-      ),
       title: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}title'],
@@ -1239,10 +1199,6 @@ class $LocalSurveysTable extends LocalSurveys
         DriftSqlType.int,
         data['${effectivePrefix}parent_survey_id'],
       ),
-      status: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}status'],
-      )!,
       surveyVersionId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}survey_version_id'],
@@ -1259,9 +1215,9 @@ class $LocalSurveysTable extends LocalSurveys
         DriftSqlType.int,
         data['${effectivePrefix}target_submissions'],
       ),
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}updated_at'],
+      subjectType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subject_type'],
       ),
     );
   }
@@ -1274,42 +1230,37 @@ class $LocalSurveysTable extends LocalSurveys
 
 class SurveyRow extends DataClass implements Insertable<SurveyRow> {
   final int id;
-  final int? organizationId;
   final String title;
   final String? description;
   final String? domain;
   final String surveyType;
   final int? parentSurveyId;
-  final String status;
 
   /// Version proposée aux nouvelles fiches.
   final int surveyVersionId;
   final int versionNumber;
   final String schemaSnapshotJson;
   final int? targetSubmissions;
-  final DateTime? updatedAt;
+
+  /// Type proposé pour les nouvelles entités (`settings.subject_type`).
+  final String? subjectType;
   const SurveyRow({
     required this.id,
-    this.organizationId,
     required this.title,
     this.description,
     this.domain,
     required this.surveyType,
     this.parentSurveyId,
-    required this.status,
     required this.surveyVersionId,
     required this.versionNumber,
     required this.schemaSnapshotJson,
     this.targetSubmissions,
-    this.updatedAt,
+    this.subjectType,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
-    if (!nullToAbsent || organizationId != null) {
-      map['organization_id'] = Variable<int>(organizationId);
-    }
     map['title'] = Variable<String>(title);
     if (!nullToAbsent || description != null) {
       map['description'] = Variable<String>(description);
@@ -1321,15 +1272,14 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
     if (!nullToAbsent || parentSurveyId != null) {
       map['parent_survey_id'] = Variable<int>(parentSurveyId);
     }
-    map['status'] = Variable<String>(status);
     map['survey_version_id'] = Variable<int>(surveyVersionId);
     map['version_number'] = Variable<int>(versionNumber);
     map['schema_snapshot_json'] = Variable<String>(schemaSnapshotJson);
     if (!nullToAbsent || targetSubmissions != null) {
       map['target_submissions'] = Variable<int>(targetSubmissions);
     }
-    if (!nullToAbsent || updatedAt != null) {
-      map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || subjectType != null) {
+      map['subject_type'] = Variable<String>(subjectType);
     }
     return map;
   }
@@ -1337,9 +1287,6 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
   LocalSurveysCompanion toCompanion(bool nullToAbsent) {
     return LocalSurveysCompanion(
       id: Value(id),
-      organizationId: organizationId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(organizationId),
       title: Value(title),
       description: description == null && nullToAbsent
           ? const Value.absent()
@@ -1351,16 +1298,15 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
       parentSurveyId: parentSurveyId == null && nullToAbsent
           ? const Value.absent()
           : Value(parentSurveyId),
-      status: Value(status),
       surveyVersionId: Value(surveyVersionId),
       versionNumber: Value(versionNumber),
       schemaSnapshotJson: Value(schemaSnapshotJson),
       targetSubmissions: targetSubmissions == null && nullToAbsent
           ? const Value.absent()
           : Value(targetSubmissions),
-      updatedAt: updatedAt == null && nullToAbsent
+      subjectType: subjectType == null && nullToAbsent
           ? const Value.absent()
-          : Value(updatedAt),
+          : Value(subjectType),
     );
   }
 
@@ -1371,20 +1317,18 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SurveyRow(
       id: serializer.fromJson<int>(json['id']),
-      organizationId: serializer.fromJson<int?>(json['organizationId']),
       title: serializer.fromJson<String>(json['title']),
       description: serializer.fromJson<String?>(json['description']),
       domain: serializer.fromJson<String?>(json['domain']),
       surveyType: serializer.fromJson<String>(json['surveyType']),
       parentSurveyId: serializer.fromJson<int?>(json['parentSurveyId']),
-      status: serializer.fromJson<String>(json['status']),
       surveyVersionId: serializer.fromJson<int>(json['surveyVersionId']),
       versionNumber: serializer.fromJson<int>(json['versionNumber']),
       schemaSnapshotJson: serializer.fromJson<String>(
         json['schemaSnapshotJson'],
       ),
       targetSubmissions: serializer.fromJson<int?>(json['targetSubmissions']),
-      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+      subjectType: serializer.fromJson<String?>(json['subjectType']),
     );
   }
   @override
@@ -1392,40 +1336,33 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
-      'organizationId': serializer.toJson<int?>(organizationId),
       'title': serializer.toJson<String>(title),
       'description': serializer.toJson<String?>(description),
       'domain': serializer.toJson<String?>(domain),
       'surveyType': serializer.toJson<String>(surveyType),
       'parentSurveyId': serializer.toJson<int?>(parentSurveyId),
-      'status': serializer.toJson<String>(status),
       'surveyVersionId': serializer.toJson<int>(surveyVersionId),
       'versionNumber': serializer.toJson<int>(versionNumber),
       'schemaSnapshotJson': serializer.toJson<String>(schemaSnapshotJson),
       'targetSubmissions': serializer.toJson<int?>(targetSubmissions),
-      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+      'subjectType': serializer.toJson<String?>(subjectType),
     };
   }
 
   SurveyRow copyWith({
     int? id,
-    Value<int?> organizationId = const Value.absent(),
     String? title,
     Value<String?> description = const Value.absent(),
     Value<String?> domain = const Value.absent(),
     String? surveyType,
     Value<int?> parentSurveyId = const Value.absent(),
-    String? status,
     int? surveyVersionId,
     int? versionNumber,
     String? schemaSnapshotJson,
     Value<int?> targetSubmissions = const Value.absent(),
-    Value<DateTime?> updatedAt = const Value.absent(),
+    Value<String?> subjectType = const Value.absent(),
   }) => SurveyRow(
     id: id ?? this.id,
-    organizationId: organizationId.present
-        ? organizationId.value
-        : this.organizationId,
     title: title ?? this.title,
     description: description.present ? description.value : this.description,
     domain: domain.present ? domain.value : this.domain,
@@ -1433,21 +1370,17 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
     parentSurveyId: parentSurveyId.present
         ? parentSurveyId.value
         : this.parentSurveyId,
-    status: status ?? this.status,
     surveyVersionId: surveyVersionId ?? this.surveyVersionId,
     versionNumber: versionNumber ?? this.versionNumber,
     schemaSnapshotJson: schemaSnapshotJson ?? this.schemaSnapshotJson,
     targetSubmissions: targetSubmissions.present
         ? targetSubmissions.value
         : this.targetSubmissions,
-    updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+    subjectType: subjectType.present ? subjectType.value : this.subjectType,
   );
   SurveyRow copyWithCompanion(LocalSurveysCompanion data) {
     return SurveyRow(
       id: data.id.present ? data.id.value : this.id,
-      organizationId: data.organizationId.present
-          ? data.organizationId.value
-          : this.organizationId,
       title: data.title.present ? data.title.value : this.title,
       description: data.description.present
           ? data.description.value
@@ -1459,7 +1392,6 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
       parentSurveyId: data.parentSurveyId.present
           ? data.parentSurveyId.value
           : this.parentSurveyId,
-      status: data.status.present ? data.status.value : this.status,
       surveyVersionId: data.surveyVersionId.present
           ? data.surveyVersionId.value
           : this.surveyVersionId,
@@ -1472,7 +1404,9 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
       targetSubmissions: data.targetSubmissions.present
           ? data.targetSubmissions.value
           : this.targetSubmissions,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      subjectType: data.subjectType.present
+          ? data.subjectType.value
+          : this.subjectType,
     );
   }
 
@@ -1480,18 +1414,16 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
   String toString() {
     return (StringBuffer('SurveyRow(')
           ..write('id: $id, ')
-          ..write('organizationId: $organizationId, ')
           ..write('title: $title, ')
           ..write('description: $description, ')
           ..write('domain: $domain, ')
           ..write('surveyType: $surveyType, ')
           ..write('parentSurveyId: $parentSurveyId, ')
-          ..write('status: $status, ')
           ..write('surveyVersionId: $surveyVersionId, ')
           ..write('versionNumber: $versionNumber, ')
           ..write('schemaSnapshotJson: $schemaSnapshotJson, ')
           ..write('targetSubmissions: $targetSubmissions, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('subjectType: $subjectType')
           ..write(')'))
         .toString();
   }
@@ -1499,149 +1431,130 @@ class SurveyRow extends DataClass implements Insertable<SurveyRow> {
   @override
   int get hashCode => Object.hash(
     id,
-    organizationId,
     title,
     description,
     domain,
     surveyType,
     parentSurveyId,
-    status,
     surveyVersionId,
     versionNumber,
     schemaSnapshotJson,
     targetSubmissions,
-    updatedAt,
+    subjectType,
   );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SurveyRow &&
           other.id == this.id &&
-          other.organizationId == this.organizationId &&
           other.title == this.title &&
           other.description == this.description &&
           other.domain == this.domain &&
           other.surveyType == this.surveyType &&
           other.parentSurveyId == this.parentSurveyId &&
-          other.status == this.status &&
           other.surveyVersionId == this.surveyVersionId &&
           other.versionNumber == this.versionNumber &&
           other.schemaSnapshotJson == this.schemaSnapshotJson &&
           other.targetSubmissions == this.targetSubmissions &&
-          other.updatedAt == this.updatedAt);
+          other.subjectType == this.subjectType);
 }
 
 class LocalSurveysCompanion extends UpdateCompanion<SurveyRow> {
   final Value<int> id;
-  final Value<int?> organizationId;
   final Value<String> title;
   final Value<String?> description;
   final Value<String?> domain;
   final Value<String> surveyType;
   final Value<int?> parentSurveyId;
-  final Value<String> status;
   final Value<int> surveyVersionId;
   final Value<int> versionNumber;
   final Value<String> schemaSnapshotJson;
   final Value<int?> targetSubmissions;
-  final Value<DateTime?> updatedAt;
+  final Value<String?> subjectType;
   const LocalSurveysCompanion({
     this.id = const Value.absent(),
-    this.organizationId = const Value.absent(),
     this.title = const Value.absent(),
     this.description = const Value.absent(),
     this.domain = const Value.absent(),
     this.surveyType = const Value.absent(),
     this.parentSurveyId = const Value.absent(),
-    this.status = const Value.absent(),
     this.surveyVersionId = const Value.absent(),
     this.versionNumber = const Value.absent(),
     this.schemaSnapshotJson = const Value.absent(),
     this.targetSubmissions = const Value.absent(),
-    this.updatedAt = const Value.absent(),
+    this.subjectType = const Value.absent(),
   });
   LocalSurveysCompanion.insert({
     this.id = const Value.absent(),
-    this.organizationId = const Value.absent(),
     required String title,
     this.description = const Value.absent(),
     this.domain = const Value.absent(),
     required String surveyType,
     this.parentSurveyId = const Value.absent(),
-    required String status,
     required int surveyVersionId,
     required int versionNumber,
     required String schemaSnapshotJson,
     this.targetSubmissions = const Value.absent(),
-    this.updatedAt = const Value.absent(),
+    this.subjectType = const Value.absent(),
   }) : title = Value(title),
        surveyType = Value(surveyType),
-       status = Value(status),
        surveyVersionId = Value(surveyVersionId),
        versionNumber = Value(versionNumber),
        schemaSnapshotJson = Value(schemaSnapshotJson);
   static Insertable<SurveyRow> custom({
     Expression<int>? id,
-    Expression<int>? organizationId,
     Expression<String>? title,
     Expression<String>? description,
     Expression<String>? domain,
     Expression<String>? surveyType,
     Expression<int>? parentSurveyId,
-    Expression<String>? status,
     Expression<int>? surveyVersionId,
     Expression<int>? versionNumber,
     Expression<String>? schemaSnapshotJson,
     Expression<int>? targetSubmissions,
-    Expression<DateTime>? updatedAt,
+    Expression<String>? subjectType,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
-      if (organizationId != null) 'organization_id': organizationId,
       if (title != null) 'title': title,
       if (description != null) 'description': description,
       if (domain != null) 'domain': domain,
       if (surveyType != null) 'survey_type': surveyType,
       if (parentSurveyId != null) 'parent_survey_id': parentSurveyId,
-      if (status != null) 'status': status,
       if (surveyVersionId != null) 'survey_version_id': surveyVersionId,
       if (versionNumber != null) 'version_number': versionNumber,
       if (schemaSnapshotJson != null)
         'schema_snapshot_json': schemaSnapshotJson,
       if (targetSubmissions != null) 'target_submissions': targetSubmissions,
-      if (updatedAt != null) 'updated_at': updatedAt,
+      if (subjectType != null) 'subject_type': subjectType,
     });
   }
 
   LocalSurveysCompanion copyWith({
     Value<int>? id,
-    Value<int?>? organizationId,
     Value<String>? title,
     Value<String?>? description,
     Value<String?>? domain,
     Value<String>? surveyType,
     Value<int?>? parentSurveyId,
-    Value<String>? status,
     Value<int>? surveyVersionId,
     Value<int>? versionNumber,
     Value<String>? schemaSnapshotJson,
     Value<int?>? targetSubmissions,
-    Value<DateTime?>? updatedAt,
+    Value<String?>? subjectType,
   }) {
     return LocalSurveysCompanion(
       id: id ?? this.id,
-      organizationId: organizationId ?? this.organizationId,
       title: title ?? this.title,
       description: description ?? this.description,
       domain: domain ?? this.domain,
       surveyType: surveyType ?? this.surveyType,
       parentSurveyId: parentSurveyId ?? this.parentSurveyId,
-      status: status ?? this.status,
       surveyVersionId: surveyVersionId ?? this.surveyVersionId,
       versionNumber: versionNumber ?? this.versionNumber,
       schemaSnapshotJson: schemaSnapshotJson ?? this.schemaSnapshotJson,
       targetSubmissions: targetSubmissions ?? this.targetSubmissions,
-      updatedAt: updatedAt ?? this.updatedAt,
+      subjectType: subjectType ?? this.subjectType,
     );
   }
 
@@ -1650,9 +1563,6 @@ class LocalSurveysCompanion extends UpdateCompanion<SurveyRow> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<int>(id.value);
-    }
-    if (organizationId.present) {
-      map['organization_id'] = Variable<int>(organizationId.value);
     }
     if (title.present) {
       map['title'] = Variable<String>(title.value);
@@ -1669,9 +1579,6 @@ class LocalSurveysCompanion extends UpdateCompanion<SurveyRow> {
     if (parentSurveyId.present) {
       map['parent_survey_id'] = Variable<int>(parentSurveyId.value);
     }
-    if (status.present) {
-      map['status'] = Variable<String>(status.value);
-    }
     if (surveyVersionId.present) {
       map['survey_version_id'] = Variable<int>(surveyVersionId.value);
     }
@@ -1684,8 +1591,8 @@ class LocalSurveysCompanion extends UpdateCompanion<SurveyRow> {
     if (targetSubmissions.present) {
       map['target_submissions'] = Variable<int>(targetSubmissions.value);
     }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    if (subjectType.present) {
+      map['subject_type'] = Variable<String>(subjectType.value);
     }
     return map;
   }
@@ -1694,18 +1601,16 @@ class LocalSurveysCompanion extends UpdateCompanion<SurveyRow> {
   String toString() {
     return (StringBuffer('LocalSurveysCompanion(')
           ..write('id: $id, ')
-          ..write('organizationId: $organizationId, ')
           ..write('title: $title, ')
           ..write('description: $description, ')
           ..write('domain: $domain, ')
           ..write('surveyType: $surveyType, ')
           ..write('parentSurveyId: $parentSurveyId, ')
-          ..write('status: $status, ')
           ..write('surveyVersionId: $surveyVersionId, ')
           ..write('versionNumber: $versionNumber, ')
           ..write('schemaSnapshotJson: $schemaSnapshotJson, ')
           ..write('targetSubmissions: $targetSubmissions, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('subjectType: $subjectType')
           ..write(')'))
         .toString();
   }
@@ -2053,17 +1958,6 @@ class $LocalSubjectsTable extends LocalSubjects
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _organizationIdMeta = const VerificationMeta(
-    'organizationId',
-  );
-  @override
-  late final GeneratedColumn<int> organizationId = GeneratedColumn<int>(
-    'organization_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _externalCodeMeta = const VerificationMeta(
     'externalCode',
   );
@@ -2071,9 +1965,9 @@ class $LocalSubjectsTable extends LocalSubjects
   late final GeneratedColumn<String> externalCode = GeneratedColumn<String>(
     'external_code',
     aliasedName,
-    true,
+    false,
     type: DriftSqlType.string,
-    requiredDuringInsert: false,
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _displayLabelMeta = const VerificationMeta(
     'displayLabel',
@@ -2118,17 +2012,17 @@ class $LocalSubjectsTable extends LocalSubjects
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _lastBaselineSummaryJsonMeta =
-      const VerificationMeta('lastBaselineSummaryJson');
+  static const VerificationMeta _historyJsonMeta = const VerificationMeta(
+    'historyJson',
+  );
   @override
-  late final GeneratedColumn<String> lastBaselineSummaryJson =
-      GeneratedColumn<String>(
-        'last_baseline_summary_json',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
+  late final GeneratedColumn<String> historyJson = GeneratedColumn<String>(
+    'history_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isSyncedMeta = const VerificationMeta(
     'isSynced',
   );
@@ -2142,17 +2036,6 @@ class $LocalSubjectsTable extends LocalSubjects
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'CHECK ("is_synced" IN (0, 1))',
     ),
-  );
-  static const VerificationMeta _syncErrorMessageMeta = const VerificationMeta(
-    'syncErrorMessage',
-  );
-  @override
-  late final GeneratedColumn<String> syncErrorMessage = GeneratedColumn<String>(
-    'sync_error_message',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
   );
   static const VerificationMeta _searchTextMeta = const VerificationMeta(
     'searchText',
@@ -2169,15 +2052,13 @@ class $LocalSubjectsTable extends LocalSubjects
   List<GeneratedColumn> get $columns => [
     id,
     localUuid,
-    organizationId,
     externalCode,
     displayLabel,
     subjectType,
     interventionZoneId,
     metadataJson,
-    lastBaselineSummaryJson,
+    historyJson,
     isSynced,
-    syncErrorMessage,
     searchText,
   ];
   @override
@@ -2203,15 +2084,6 @@ class $LocalSubjectsTable extends LocalSubjects
     } else if (isInserting) {
       context.missing(_localUuidMeta);
     }
-    if (data.containsKey('organization_id')) {
-      context.handle(
-        _organizationIdMeta,
-        organizationId.isAcceptableOrUnknown(
-          data['organization_id']!,
-          _organizationIdMeta,
-        ),
-      );
-    }
     if (data.containsKey('external_code')) {
       context.handle(
         _externalCodeMeta,
@@ -2220,6 +2092,8 @@ class $LocalSubjectsTable extends LocalSubjects
           _externalCodeMeta,
         ),
       );
+    } else if (isInserting) {
+      context.missing(_externalCodeMeta);
     }
     if (data.containsKey('display_label')) {
       context.handle(
@@ -2261,12 +2135,12 @@ class $LocalSubjectsTable extends LocalSubjects
         ),
       );
     }
-    if (data.containsKey('last_baseline_summary_json')) {
+    if (data.containsKey('history_json')) {
       context.handle(
-        _lastBaselineSummaryJsonMeta,
-        lastBaselineSummaryJson.isAcceptableOrUnknown(
-          data['last_baseline_summary_json']!,
-          _lastBaselineSummaryJsonMeta,
+        _historyJsonMeta,
+        historyJson.isAcceptableOrUnknown(
+          data['history_json']!,
+          _historyJsonMeta,
         ),
       );
     }
@@ -2277,15 +2151,6 @@ class $LocalSubjectsTable extends LocalSubjects
       );
     } else if (isInserting) {
       context.missing(_isSyncedMeta);
-    }
-    if (data.containsKey('sync_error_message')) {
-      context.handle(
-        _syncErrorMessageMeta,
-        syncErrorMessage.isAcceptableOrUnknown(
-          data['sync_error_message']!,
-          _syncErrorMessageMeta,
-        ),
-      );
     }
     if (data.containsKey('search_text')) {
       context.handle(
@@ -2312,14 +2177,10 @@ class $LocalSubjectsTable extends LocalSubjects
         DriftSqlType.string,
         data['${effectivePrefix}local_uuid'],
       )!,
-      organizationId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}organization_id'],
-      ),
       externalCode: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}external_code'],
-      ),
+      )!,
       displayLabel: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}display_label'],
@@ -2336,18 +2197,14 @@ class $LocalSubjectsTable extends LocalSubjects
         DriftSqlType.string,
         data['${effectivePrefix}metadata_json'],
       ),
-      lastBaselineSummaryJson: attachedDatabase.typeMapping.read(
+      historyJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}last_baseline_summary_json'],
+        data['${effectivePrefix}history_json'],
       ),
       isSynced: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_synced'],
       )!,
-      syncErrorMessage: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}sync_error_message'],
-      ),
       searchText: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}search_text'],
@@ -2366,30 +2223,34 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
 
   /// Clé locale : UUID v4 si créé sur un appareil, sinon `srv-<id>`.
   final String localUuid;
-  final int? organizationId;
-  final String? externalCode;
+
+  /// Identifie l'entité pour le serveur, qui y rattache les fiches reçues.
+  final String externalCode;
   final String displayLabel;
   final String subjectType;
   final int? interventionZoneId;
   final String? metadataJson;
-  final String? lastBaselineSummaryJson;
+
+  /// Collectes déjà connues du serveur : `[{client_uuid, collected_at, items}]`.
+  /// `items` n'est présent que sur celle dont le serveur rappelle les valeurs.
+  final String? historyJson;
+
+  /// Faux tant que la première fiche de cette entité n'est pas reçue : le
+  /// serveur crée les entités à partir des fiches.
   final bool isSynced;
-  final String? syncErrorMessage;
 
   /// Code + nom en minuscules sans accents, pour la recherche.
   final String searchText;
   const SubjectRow({
     this.id,
     required this.localUuid,
-    this.organizationId,
-    this.externalCode,
+    required this.externalCode,
     required this.displayLabel,
     required this.subjectType,
     this.interventionZoneId,
     this.metadataJson,
-    this.lastBaselineSummaryJson,
+    this.historyJson,
     required this.isSynced,
-    this.syncErrorMessage,
     required this.searchText,
   });
   @override
@@ -2399,12 +2260,7 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
       map['id'] = Variable<int>(id);
     }
     map['local_uuid'] = Variable<String>(localUuid);
-    if (!nullToAbsent || organizationId != null) {
-      map['organization_id'] = Variable<int>(organizationId);
-    }
-    if (!nullToAbsent || externalCode != null) {
-      map['external_code'] = Variable<String>(externalCode);
-    }
+    map['external_code'] = Variable<String>(externalCode);
     map['display_label'] = Variable<String>(displayLabel);
     map['subject_type'] = Variable<String>(subjectType);
     if (!nullToAbsent || interventionZoneId != null) {
@@ -2413,15 +2269,10 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
     if (!nullToAbsent || metadataJson != null) {
       map['metadata_json'] = Variable<String>(metadataJson);
     }
-    if (!nullToAbsent || lastBaselineSummaryJson != null) {
-      map['last_baseline_summary_json'] = Variable<String>(
-        lastBaselineSummaryJson,
-      );
+    if (!nullToAbsent || historyJson != null) {
+      map['history_json'] = Variable<String>(historyJson);
     }
     map['is_synced'] = Variable<bool>(isSynced);
-    if (!nullToAbsent || syncErrorMessage != null) {
-      map['sync_error_message'] = Variable<String>(syncErrorMessage);
-    }
     map['search_text'] = Variable<String>(searchText);
     return map;
   }
@@ -2430,12 +2281,7 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
     return LocalSubjectsCompanion(
       id: id == null && nullToAbsent ? const Value.absent() : Value(id),
       localUuid: Value(localUuid),
-      organizationId: organizationId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(organizationId),
-      externalCode: externalCode == null && nullToAbsent
-          ? const Value.absent()
-          : Value(externalCode),
+      externalCode: Value(externalCode),
       displayLabel: Value(displayLabel),
       subjectType: Value(subjectType),
       interventionZoneId: interventionZoneId == null && nullToAbsent
@@ -2444,13 +2290,10 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
       metadataJson: metadataJson == null && nullToAbsent
           ? const Value.absent()
           : Value(metadataJson),
-      lastBaselineSummaryJson: lastBaselineSummaryJson == null && nullToAbsent
+      historyJson: historyJson == null && nullToAbsent
           ? const Value.absent()
-          : Value(lastBaselineSummaryJson),
+          : Value(historyJson),
       isSynced: Value(isSynced),
-      syncErrorMessage: syncErrorMessage == null && nullToAbsent
-          ? const Value.absent()
-          : Value(syncErrorMessage),
       searchText: Value(searchText),
     );
   }
@@ -2463,17 +2306,13 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
     return SubjectRow(
       id: serializer.fromJson<int?>(json['id']),
       localUuid: serializer.fromJson<String>(json['localUuid']),
-      organizationId: serializer.fromJson<int?>(json['organizationId']),
-      externalCode: serializer.fromJson<String?>(json['externalCode']),
+      externalCode: serializer.fromJson<String>(json['externalCode']),
       displayLabel: serializer.fromJson<String>(json['displayLabel']),
       subjectType: serializer.fromJson<String>(json['subjectType']),
       interventionZoneId: serializer.fromJson<int?>(json['interventionZoneId']),
       metadataJson: serializer.fromJson<String?>(json['metadataJson']),
-      lastBaselineSummaryJson: serializer.fromJson<String?>(
-        json['lastBaselineSummaryJson'],
-      ),
+      historyJson: serializer.fromJson<String?>(json['historyJson']),
       isSynced: serializer.fromJson<bool>(json['isSynced']),
-      syncErrorMessage: serializer.fromJson<String?>(json['syncErrorMessage']),
       searchText: serializer.fromJson<String>(json['searchText']),
     );
   }
@@ -2483,17 +2322,13 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
     return <String, dynamic>{
       'id': serializer.toJson<int?>(id),
       'localUuid': serializer.toJson<String>(localUuid),
-      'organizationId': serializer.toJson<int?>(organizationId),
-      'externalCode': serializer.toJson<String?>(externalCode),
+      'externalCode': serializer.toJson<String>(externalCode),
       'displayLabel': serializer.toJson<String>(displayLabel),
       'subjectType': serializer.toJson<String>(subjectType),
       'interventionZoneId': serializer.toJson<int?>(interventionZoneId),
       'metadataJson': serializer.toJson<String?>(metadataJson),
-      'lastBaselineSummaryJson': serializer.toJson<String?>(
-        lastBaselineSummaryJson,
-      ),
+      'historyJson': serializer.toJson<String?>(historyJson),
       'isSynced': serializer.toJson<bool>(isSynced),
-      'syncErrorMessage': serializer.toJson<String?>(syncErrorMessage),
       'searchText': serializer.toJson<String>(searchText),
     };
   }
@@ -2501,45 +2336,32 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
   SubjectRow copyWith({
     Value<int?> id = const Value.absent(),
     String? localUuid,
-    Value<int?> organizationId = const Value.absent(),
-    Value<String?> externalCode = const Value.absent(),
+    String? externalCode,
     String? displayLabel,
     String? subjectType,
     Value<int?> interventionZoneId = const Value.absent(),
     Value<String?> metadataJson = const Value.absent(),
-    Value<String?> lastBaselineSummaryJson = const Value.absent(),
+    Value<String?> historyJson = const Value.absent(),
     bool? isSynced,
-    Value<String?> syncErrorMessage = const Value.absent(),
     String? searchText,
   }) => SubjectRow(
     id: id.present ? id.value : this.id,
     localUuid: localUuid ?? this.localUuid,
-    organizationId: organizationId.present
-        ? organizationId.value
-        : this.organizationId,
-    externalCode: externalCode.present ? externalCode.value : this.externalCode,
+    externalCode: externalCode ?? this.externalCode,
     displayLabel: displayLabel ?? this.displayLabel,
     subjectType: subjectType ?? this.subjectType,
     interventionZoneId: interventionZoneId.present
         ? interventionZoneId.value
         : this.interventionZoneId,
     metadataJson: metadataJson.present ? metadataJson.value : this.metadataJson,
-    lastBaselineSummaryJson: lastBaselineSummaryJson.present
-        ? lastBaselineSummaryJson.value
-        : this.lastBaselineSummaryJson,
+    historyJson: historyJson.present ? historyJson.value : this.historyJson,
     isSynced: isSynced ?? this.isSynced,
-    syncErrorMessage: syncErrorMessage.present
-        ? syncErrorMessage.value
-        : this.syncErrorMessage,
     searchText: searchText ?? this.searchText,
   );
   SubjectRow copyWithCompanion(LocalSubjectsCompanion data) {
     return SubjectRow(
       id: data.id.present ? data.id.value : this.id,
       localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
-      organizationId: data.organizationId.present
-          ? data.organizationId.value
-          : this.organizationId,
       externalCode: data.externalCode.present
           ? data.externalCode.value
           : this.externalCode,
@@ -2555,13 +2377,10 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
       metadataJson: data.metadataJson.present
           ? data.metadataJson.value
           : this.metadataJson,
-      lastBaselineSummaryJson: data.lastBaselineSummaryJson.present
-          ? data.lastBaselineSummaryJson.value
-          : this.lastBaselineSummaryJson,
+      historyJson: data.historyJson.present
+          ? data.historyJson.value
+          : this.historyJson,
       isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
-      syncErrorMessage: data.syncErrorMessage.present
-          ? data.syncErrorMessage.value
-          : this.syncErrorMessage,
       searchText: data.searchText.present
           ? data.searchText.value
           : this.searchText,
@@ -2573,15 +2392,13 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
     return (StringBuffer('SubjectRow(')
           ..write('id: $id, ')
           ..write('localUuid: $localUuid, ')
-          ..write('organizationId: $organizationId, ')
           ..write('externalCode: $externalCode, ')
           ..write('displayLabel: $displayLabel, ')
           ..write('subjectType: $subjectType, ')
           ..write('interventionZoneId: $interventionZoneId, ')
           ..write('metadataJson: $metadataJson, ')
-          ..write('lastBaselineSummaryJson: $lastBaselineSummaryJson, ')
+          ..write('historyJson: $historyJson, ')
           ..write('isSynced: $isSynced, ')
-          ..write('syncErrorMessage: $syncErrorMessage, ')
           ..write('searchText: $searchText')
           ..write(')'))
         .toString();
@@ -2591,15 +2408,13 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
   int get hashCode => Object.hash(
     id,
     localUuid,
-    organizationId,
     externalCode,
     displayLabel,
     subjectType,
     interventionZoneId,
     metadataJson,
-    lastBaselineSummaryJson,
+    historyJson,
     isSynced,
-    syncErrorMessage,
     searchText,
   );
   @override
@@ -2608,62 +2423,55 @@ class SubjectRow extends DataClass implements Insertable<SubjectRow> {
       (other is SubjectRow &&
           other.id == this.id &&
           other.localUuid == this.localUuid &&
-          other.organizationId == this.organizationId &&
           other.externalCode == this.externalCode &&
           other.displayLabel == this.displayLabel &&
           other.subjectType == this.subjectType &&
           other.interventionZoneId == this.interventionZoneId &&
           other.metadataJson == this.metadataJson &&
-          other.lastBaselineSummaryJson == this.lastBaselineSummaryJson &&
+          other.historyJson == this.historyJson &&
           other.isSynced == this.isSynced &&
-          other.syncErrorMessage == this.syncErrorMessage &&
           other.searchText == this.searchText);
 }
 
 class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
   final Value<int?> id;
   final Value<String> localUuid;
-  final Value<int?> organizationId;
-  final Value<String?> externalCode;
+  final Value<String> externalCode;
   final Value<String> displayLabel;
   final Value<String> subjectType;
   final Value<int?> interventionZoneId;
   final Value<String?> metadataJson;
-  final Value<String?> lastBaselineSummaryJson;
+  final Value<String?> historyJson;
   final Value<bool> isSynced;
-  final Value<String?> syncErrorMessage;
   final Value<String> searchText;
   final Value<int> rowid;
   const LocalSubjectsCompanion({
     this.id = const Value.absent(),
     this.localUuid = const Value.absent(),
-    this.organizationId = const Value.absent(),
     this.externalCode = const Value.absent(),
     this.displayLabel = const Value.absent(),
     this.subjectType = const Value.absent(),
     this.interventionZoneId = const Value.absent(),
     this.metadataJson = const Value.absent(),
-    this.lastBaselineSummaryJson = const Value.absent(),
+    this.historyJson = const Value.absent(),
     this.isSynced = const Value.absent(),
-    this.syncErrorMessage = const Value.absent(),
     this.searchText = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalSubjectsCompanion.insert({
     this.id = const Value.absent(),
     required String localUuid,
-    this.organizationId = const Value.absent(),
-    this.externalCode = const Value.absent(),
+    required String externalCode,
     required String displayLabel,
     required String subjectType,
     this.interventionZoneId = const Value.absent(),
     this.metadataJson = const Value.absent(),
-    this.lastBaselineSummaryJson = const Value.absent(),
+    this.historyJson = const Value.absent(),
     required bool isSynced,
-    this.syncErrorMessage = const Value.absent(),
     required String searchText,
     this.rowid = const Value.absent(),
   }) : localUuid = Value(localUuid),
+       externalCode = Value(externalCode),
        displayLabel = Value(displayLabel),
        subjectType = Value(subjectType),
        isSynced = Value(isSynced),
@@ -2671,32 +2479,27 @@ class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
   static Insertable<SubjectRow> custom({
     Expression<int>? id,
     Expression<String>? localUuid,
-    Expression<int>? organizationId,
     Expression<String>? externalCode,
     Expression<String>? displayLabel,
     Expression<String>? subjectType,
     Expression<int>? interventionZoneId,
     Expression<String>? metadataJson,
-    Expression<String>? lastBaselineSummaryJson,
+    Expression<String>? historyJson,
     Expression<bool>? isSynced,
-    Expression<String>? syncErrorMessage,
     Expression<String>? searchText,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (localUuid != null) 'local_uuid': localUuid,
-      if (organizationId != null) 'organization_id': organizationId,
       if (externalCode != null) 'external_code': externalCode,
       if (displayLabel != null) 'display_label': displayLabel,
       if (subjectType != null) 'subject_type': subjectType,
       if (interventionZoneId != null)
         'intervention_zone_id': interventionZoneId,
       if (metadataJson != null) 'metadata_json': metadataJson,
-      if (lastBaselineSummaryJson != null)
-        'last_baseline_summary_json': lastBaselineSummaryJson,
+      if (historyJson != null) 'history_json': historyJson,
       if (isSynced != null) 'is_synced': isSynced,
-      if (syncErrorMessage != null) 'sync_error_message': syncErrorMessage,
       if (searchText != null) 'search_text': searchText,
       if (rowid != null) 'rowid': rowid,
     });
@@ -2705,31 +2508,26 @@ class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
   LocalSubjectsCompanion copyWith({
     Value<int?>? id,
     Value<String>? localUuid,
-    Value<int?>? organizationId,
-    Value<String?>? externalCode,
+    Value<String>? externalCode,
     Value<String>? displayLabel,
     Value<String>? subjectType,
     Value<int?>? interventionZoneId,
     Value<String?>? metadataJson,
-    Value<String?>? lastBaselineSummaryJson,
+    Value<String?>? historyJson,
     Value<bool>? isSynced,
-    Value<String?>? syncErrorMessage,
     Value<String>? searchText,
     Value<int>? rowid,
   }) {
     return LocalSubjectsCompanion(
       id: id ?? this.id,
       localUuid: localUuid ?? this.localUuid,
-      organizationId: organizationId ?? this.organizationId,
       externalCode: externalCode ?? this.externalCode,
       displayLabel: displayLabel ?? this.displayLabel,
       subjectType: subjectType ?? this.subjectType,
       interventionZoneId: interventionZoneId ?? this.interventionZoneId,
       metadataJson: metadataJson ?? this.metadataJson,
-      lastBaselineSummaryJson:
-          lastBaselineSummaryJson ?? this.lastBaselineSummaryJson,
+      historyJson: historyJson ?? this.historyJson,
       isSynced: isSynced ?? this.isSynced,
-      syncErrorMessage: syncErrorMessage ?? this.syncErrorMessage,
       searchText: searchText ?? this.searchText,
       rowid: rowid ?? this.rowid,
     );
@@ -2743,9 +2541,6 @@ class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
     }
     if (localUuid.present) {
       map['local_uuid'] = Variable<String>(localUuid.value);
-    }
-    if (organizationId.present) {
-      map['organization_id'] = Variable<int>(organizationId.value);
     }
     if (externalCode.present) {
       map['external_code'] = Variable<String>(externalCode.value);
@@ -2762,16 +2557,11 @@ class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
     if (metadataJson.present) {
       map['metadata_json'] = Variable<String>(metadataJson.value);
     }
-    if (lastBaselineSummaryJson.present) {
-      map['last_baseline_summary_json'] = Variable<String>(
-        lastBaselineSummaryJson.value,
-      );
+    if (historyJson.present) {
+      map['history_json'] = Variable<String>(historyJson.value);
     }
     if (isSynced.present) {
       map['is_synced'] = Variable<bool>(isSynced.value);
-    }
-    if (syncErrorMessage.present) {
-      map['sync_error_message'] = Variable<String>(syncErrorMessage.value);
     }
     if (searchText.present) {
       map['search_text'] = Variable<String>(searchText.value);
@@ -2787,15 +2577,13 @@ class LocalSubjectsCompanion extends UpdateCompanion<SubjectRow> {
     return (StringBuffer('LocalSubjectsCompanion(')
           ..write('id: $id, ')
           ..write('localUuid: $localUuid, ')
-          ..write('organizationId: $organizationId, ')
           ..write('externalCode: $externalCode, ')
           ..write('displayLabel: $displayLabel, ')
           ..write('subjectType: $subjectType, ')
           ..write('interventionZoneId: $interventionZoneId, ')
           ..write('metadataJson: $metadataJson, ')
-          ..write('lastBaselineSummaryJson: $lastBaselineSummaryJson, ')
+          ..write('historyJson: $historyJson, ')
           ..write('isSynced: $isSynced, ')
-          ..write('syncErrorMessage: $syncErrorMessage, ')
           ..write('searchText: $searchText, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -2859,17 +2647,6 @@ class $LocalResponsesTable extends LocalResponses
       'REFERENCES local_survey_versions (id)',
     ),
   );
-  static const VerificationMeta _subjectIdMeta = const VerificationMeta(
-    'subjectId',
-  );
-  @override
-  late final GeneratedColumn<int> subjectId = GeneratedColumn<int>(
-    'subject_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _subjectLocalUuidMeta = const VerificationMeta(
     'subjectLocalUuid',
   );
@@ -2883,17 +2660,6 @@ class $LocalResponsesTable extends LocalResponses
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'REFERENCES local_subjects (local_uuid)',
     ),
-  );
-  static const VerificationMeta _parentResponseIdMeta = const VerificationMeta(
-    'parentResponseId',
-  );
-  @override
-  late final GeneratedColumn<int> parentResponseId = GeneratedColumn<int>(
-    'parent_response_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
   );
   static const VerificationMeta _interventionZoneIdMeta =
       const VerificationMeta('interventionZoneId');
@@ -2978,6 +2744,21 @@ class $LocalResponsesTable extends LocalResponses
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _isCorrectionMeta = const VerificationMeta(
+    'isCorrection',
+  );
+  @override
+  late final GeneratedColumn<bool> isCorrection = GeneratedColumn<bool>(
+    'is_correction',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_correction" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _lastSectionIndexMeta = const VerificationMeta(
     'lastSectionIndex',
   );
@@ -3007,9 +2788,7 @@ class $LocalResponsesTable extends LocalResponses
     clientUuid,
     surveyId,
     surveyVersionId,
-    subjectId,
     subjectLocalUuid,
-    parentResponseId,
     interventionZoneId,
     collectedAt,
     syncedAt,
@@ -3018,6 +2797,7 @@ class $LocalResponsesTable extends LocalResponses
     gpsAccuracy,
     syncStatus,
     syncErrorMessage,
+    isCorrection,
     lastSectionIndex,
     updatedAt,
   ];
@@ -3063,27 +2843,12 @@ class $LocalResponsesTable extends LocalResponses
     } else if (isInserting) {
       context.missing(_surveyVersionIdMeta);
     }
-    if (data.containsKey('subject_id')) {
-      context.handle(
-        _subjectIdMeta,
-        subjectId.isAcceptableOrUnknown(data['subject_id']!, _subjectIdMeta),
-      );
-    }
     if (data.containsKey('subject_local_uuid')) {
       context.handle(
         _subjectLocalUuidMeta,
         subjectLocalUuid.isAcceptableOrUnknown(
           data['subject_local_uuid']!,
           _subjectLocalUuidMeta,
-        ),
-      );
-    }
-    if (data.containsKey('parent_response_id')) {
-      context.handle(
-        _parentResponseIdMeta,
-        parentResponseId.isAcceptableOrUnknown(
-          data['parent_response_id']!,
-          _parentResponseIdMeta,
         ),
       );
     }
@@ -3151,6 +2916,15 @@ class $LocalResponsesTable extends LocalResponses
         ),
       );
     }
+    if (data.containsKey('is_correction')) {
+      context.handle(
+        _isCorrectionMeta,
+        isCorrection.isAcceptableOrUnknown(
+          data['is_correction']!,
+          _isCorrectionMeta,
+        ),
+      );
+    }
     if (data.containsKey('last_section_index')) {
       context.handle(
         _lastSectionIndexMeta,
@@ -3193,17 +2967,9 @@ class $LocalResponsesTable extends LocalResponses
         DriftSqlType.int,
         data['${effectivePrefix}survey_version_id'],
       )!,
-      subjectId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}subject_id'],
-      ),
       subjectLocalUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}subject_local_uuid'],
-      ),
-      parentResponseId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}parent_response_id'],
       ),
       interventionZoneId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -3237,6 +3003,10 @@ class $LocalResponsesTable extends LocalResponses
         DriftSqlType.string,
         data['${effectivePrefix}sync_error_message'],
       ),
+      isCorrection: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_correction'],
+      )!,
       lastSectionIndex: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}last_section_index'],
@@ -3259,9 +3029,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
   final String clientUuid;
   final int surveyId;
   final int surveyVersionId;
-  final int? subjectId;
   final String? subjectLocalUuid;
-  final int? parentResponseId;
   final int? interventionZoneId;
   final DateTime collectedAt;
   final DateTime? syncedAt;
@@ -3273,6 +3041,9 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
   final String syncStatus;
   final String? syncErrorMessage;
 
+  /// Fiche rejetée par un superviseur, à renvoyer comme correction.
+  final bool isCorrection;
+
   /// Section ouverte en dernier, pour reprendre au même endroit.
   final int lastSectionIndex;
   final DateTime updatedAt;
@@ -3281,9 +3052,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     required this.clientUuid,
     required this.surveyId,
     required this.surveyVersionId,
-    this.subjectId,
     this.subjectLocalUuid,
-    this.parentResponseId,
     this.interventionZoneId,
     required this.collectedAt,
     this.syncedAt,
@@ -3292,6 +3061,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     this.gpsAccuracy,
     required this.syncStatus,
     this.syncErrorMessage,
+    required this.isCorrection,
     required this.lastSectionIndex,
     required this.updatedAt,
   });
@@ -3302,14 +3072,8 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     map['client_uuid'] = Variable<String>(clientUuid);
     map['survey_id'] = Variable<int>(surveyId);
     map['survey_version_id'] = Variable<int>(surveyVersionId);
-    if (!nullToAbsent || subjectId != null) {
-      map['subject_id'] = Variable<int>(subjectId);
-    }
     if (!nullToAbsent || subjectLocalUuid != null) {
       map['subject_local_uuid'] = Variable<String>(subjectLocalUuid);
-    }
-    if (!nullToAbsent || parentResponseId != null) {
-      map['parent_response_id'] = Variable<int>(parentResponseId);
     }
     if (!nullToAbsent || interventionZoneId != null) {
       map['intervention_zone_id'] = Variable<int>(interventionZoneId);
@@ -3331,6 +3095,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     if (!nullToAbsent || syncErrorMessage != null) {
       map['sync_error_message'] = Variable<String>(syncErrorMessage);
     }
+    map['is_correction'] = Variable<bool>(isCorrection);
     map['last_section_index'] = Variable<int>(lastSectionIndex);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -3342,15 +3107,9 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       clientUuid: Value(clientUuid),
       surveyId: Value(surveyId),
       surveyVersionId: Value(surveyVersionId),
-      subjectId: subjectId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(subjectId),
       subjectLocalUuid: subjectLocalUuid == null && nullToAbsent
           ? const Value.absent()
           : Value(subjectLocalUuid),
-      parentResponseId: parentResponseId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(parentResponseId),
       interventionZoneId: interventionZoneId == null && nullToAbsent
           ? const Value.absent()
           : Value(interventionZoneId),
@@ -3371,6 +3130,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       syncErrorMessage: syncErrorMessage == null && nullToAbsent
           ? const Value.absent()
           : Value(syncErrorMessage),
+      isCorrection: Value(isCorrection),
       lastSectionIndex: Value(lastSectionIndex),
       updatedAt: Value(updatedAt),
     );
@@ -3386,9 +3146,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       clientUuid: serializer.fromJson<String>(json['clientUuid']),
       surveyId: serializer.fromJson<int>(json['surveyId']),
       surveyVersionId: serializer.fromJson<int>(json['surveyVersionId']),
-      subjectId: serializer.fromJson<int?>(json['subjectId']),
       subjectLocalUuid: serializer.fromJson<String?>(json['subjectLocalUuid']),
-      parentResponseId: serializer.fromJson<int?>(json['parentResponseId']),
       interventionZoneId: serializer.fromJson<int?>(json['interventionZoneId']),
       collectedAt: serializer.fromJson<DateTime>(json['collectedAt']),
       syncedAt: serializer.fromJson<DateTime?>(json['syncedAt']),
@@ -3397,6 +3155,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       gpsAccuracy: serializer.fromJson<double?>(json['gpsAccuracy']),
       syncStatus: serializer.fromJson<String>(json['syncStatus']),
       syncErrorMessage: serializer.fromJson<String?>(json['syncErrorMessage']),
+      isCorrection: serializer.fromJson<bool>(json['isCorrection']),
       lastSectionIndex: serializer.fromJson<int>(json['lastSectionIndex']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -3409,9 +3168,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       'clientUuid': serializer.toJson<String>(clientUuid),
       'surveyId': serializer.toJson<int>(surveyId),
       'surveyVersionId': serializer.toJson<int>(surveyVersionId),
-      'subjectId': serializer.toJson<int?>(subjectId),
       'subjectLocalUuid': serializer.toJson<String?>(subjectLocalUuid),
-      'parentResponseId': serializer.toJson<int?>(parentResponseId),
       'interventionZoneId': serializer.toJson<int?>(interventionZoneId),
       'collectedAt': serializer.toJson<DateTime>(collectedAt),
       'syncedAt': serializer.toJson<DateTime?>(syncedAt),
@@ -3420,6 +3177,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       'gpsAccuracy': serializer.toJson<double?>(gpsAccuracy),
       'syncStatus': serializer.toJson<String>(syncStatus),
       'syncErrorMessage': serializer.toJson<String?>(syncErrorMessage),
+      'isCorrection': serializer.toJson<bool>(isCorrection),
       'lastSectionIndex': serializer.toJson<int>(lastSectionIndex),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -3430,9 +3188,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     String? clientUuid,
     int? surveyId,
     int? surveyVersionId,
-    Value<int?> subjectId = const Value.absent(),
     Value<String?> subjectLocalUuid = const Value.absent(),
-    Value<int?> parentResponseId = const Value.absent(),
     Value<int?> interventionZoneId = const Value.absent(),
     DateTime? collectedAt,
     Value<DateTime?> syncedAt = const Value.absent(),
@@ -3441,6 +3197,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     Value<double?> gpsAccuracy = const Value.absent(),
     String? syncStatus,
     Value<String?> syncErrorMessage = const Value.absent(),
+    bool? isCorrection,
     int? lastSectionIndex,
     DateTime? updatedAt,
   }) => ResponseRow(
@@ -3448,13 +3205,9 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     clientUuid: clientUuid ?? this.clientUuid,
     surveyId: surveyId ?? this.surveyId,
     surveyVersionId: surveyVersionId ?? this.surveyVersionId,
-    subjectId: subjectId.present ? subjectId.value : this.subjectId,
     subjectLocalUuid: subjectLocalUuid.present
         ? subjectLocalUuid.value
         : this.subjectLocalUuid,
-    parentResponseId: parentResponseId.present
-        ? parentResponseId.value
-        : this.parentResponseId,
     interventionZoneId: interventionZoneId.present
         ? interventionZoneId.value
         : this.interventionZoneId,
@@ -3467,6 +3220,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     syncErrorMessage: syncErrorMessage.present
         ? syncErrorMessage.value
         : this.syncErrorMessage,
+    isCorrection: isCorrection ?? this.isCorrection,
     lastSectionIndex: lastSectionIndex ?? this.lastSectionIndex,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -3480,13 +3234,9 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       surveyVersionId: data.surveyVersionId.present
           ? data.surveyVersionId.value
           : this.surveyVersionId,
-      subjectId: data.subjectId.present ? data.subjectId.value : this.subjectId,
       subjectLocalUuid: data.subjectLocalUuid.present
           ? data.subjectLocalUuid.value
           : this.subjectLocalUuid,
-      parentResponseId: data.parentResponseId.present
-          ? data.parentResponseId.value
-          : this.parentResponseId,
       interventionZoneId: data.interventionZoneId.present
           ? data.interventionZoneId.value
           : this.interventionZoneId,
@@ -3505,6 +3255,9 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
       syncErrorMessage: data.syncErrorMessage.present
           ? data.syncErrorMessage.value
           : this.syncErrorMessage,
+      isCorrection: data.isCorrection.present
+          ? data.isCorrection.value
+          : this.isCorrection,
       lastSectionIndex: data.lastSectionIndex.present
           ? data.lastSectionIndex.value
           : this.lastSectionIndex,
@@ -3519,9 +3272,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
           ..write('clientUuid: $clientUuid, ')
           ..write('surveyId: $surveyId, ')
           ..write('surveyVersionId: $surveyVersionId, ')
-          ..write('subjectId: $subjectId, ')
           ..write('subjectLocalUuid: $subjectLocalUuid, ')
-          ..write('parentResponseId: $parentResponseId, ')
           ..write('interventionZoneId: $interventionZoneId, ')
           ..write('collectedAt: $collectedAt, ')
           ..write('syncedAt: $syncedAt, ')
@@ -3530,6 +3281,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
           ..write('gpsAccuracy: $gpsAccuracy, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('syncErrorMessage: $syncErrorMessage, ')
+          ..write('isCorrection: $isCorrection, ')
           ..write('lastSectionIndex: $lastSectionIndex, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -3542,9 +3294,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     clientUuid,
     surveyId,
     surveyVersionId,
-    subjectId,
     subjectLocalUuid,
-    parentResponseId,
     interventionZoneId,
     collectedAt,
     syncedAt,
@@ -3553,6 +3303,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
     gpsAccuracy,
     syncStatus,
     syncErrorMessage,
+    isCorrection,
     lastSectionIndex,
     updatedAt,
   );
@@ -3564,9 +3315,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
           other.clientUuid == this.clientUuid &&
           other.surveyId == this.surveyId &&
           other.surveyVersionId == this.surveyVersionId &&
-          other.subjectId == this.subjectId &&
           other.subjectLocalUuid == this.subjectLocalUuid &&
-          other.parentResponseId == this.parentResponseId &&
           other.interventionZoneId == this.interventionZoneId &&
           other.collectedAt == this.collectedAt &&
           other.syncedAt == this.syncedAt &&
@@ -3575,6 +3324,7 @@ class ResponseRow extends DataClass implements Insertable<ResponseRow> {
           other.gpsAccuracy == this.gpsAccuracy &&
           other.syncStatus == this.syncStatus &&
           other.syncErrorMessage == this.syncErrorMessage &&
+          other.isCorrection == this.isCorrection &&
           other.lastSectionIndex == this.lastSectionIndex &&
           other.updatedAt == this.updatedAt);
 }
@@ -3584,9 +3334,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
   final Value<String> clientUuid;
   final Value<int> surveyId;
   final Value<int> surveyVersionId;
-  final Value<int?> subjectId;
   final Value<String?> subjectLocalUuid;
-  final Value<int?> parentResponseId;
   final Value<int?> interventionZoneId;
   final Value<DateTime> collectedAt;
   final Value<DateTime?> syncedAt;
@@ -3595,6 +3343,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
   final Value<double?> gpsAccuracy;
   final Value<String> syncStatus;
   final Value<String?> syncErrorMessage;
+  final Value<bool> isCorrection;
   final Value<int> lastSectionIndex;
   final Value<DateTime> updatedAt;
   const LocalResponsesCompanion({
@@ -3602,9 +3351,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     this.clientUuid = const Value.absent(),
     this.surveyId = const Value.absent(),
     this.surveyVersionId = const Value.absent(),
-    this.subjectId = const Value.absent(),
     this.subjectLocalUuid = const Value.absent(),
-    this.parentResponseId = const Value.absent(),
     this.interventionZoneId = const Value.absent(),
     this.collectedAt = const Value.absent(),
     this.syncedAt = const Value.absent(),
@@ -3613,6 +3360,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     this.gpsAccuracy = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.syncErrorMessage = const Value.absent(),
+    this.isCorrection = const Value.absent(),
     this.lastSectionIndex = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -3621,9 +3369,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     required String clientUuid,
     required int surveyId,
     required int surveyVersionId,
-    this.subjectId = const Value.absent(),
     this.subjectLocalUuid = const Value.absent(),
-    this.parentResponseId = const Value.absent(),
     this.interventionZoneId = const Value.absent(),
     required DateTime collectedAt,
     this.syncedAt = const Value.absent(),
@@ -3632,6 +3378,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     this.gpsAccuracy = const Value.absent(),
     required String syncStatus,
     this.syncErrorMessage = const Value.absent(),
+    this.isCorrection = const Value.absent(),
     this.lastSectionIndex = const Value.absent(),
     required DateTime updatedAt,
   }) : clientUuid = Value(clientUuid),
@@ -3645,9 +3392,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     Expression<String>? clientUuid,
     Expression<int>? surveyId,
     Expression<int>? surveyVersionId,
-    Expression<int>? subjectId,
     Expression<String>? subjectLocalUuid,
-    Expression<int>? parentResponseId,
     Expression<int>? interventionZoneId,
     Expression<DateTime>? collectedAt,
     Expression<DateTime>? syncedAt,
@@ -3656,6 +3401,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     Expression<double>? gpsAccuracy,
     Expression<String>? syncStatus,
     Expression<String>? syncErrorMessage,
+    Expression<bool>? isCorrection,
     Expression<int>? lastSectionIndex,
     Expression<DateTime>? updatedAt,
   }) {
@@ -3664,9 +3410,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
       if (clientUuid != null) 'client_uuid': clientUuid,
       if (surveyId != null) 'survey_id': surveyId,
       if (surveyVersionId != null) 'survey_version_id': surveyVersionId,
-      if (subjectId != null) 'subject_id': subjectId,
       if (subjectLocalUuid != null) 'subject_local_uuid': subjectLocalUuid,
-      if (parentResponseId != null) 'parent_response_id': parentResponseId,
       if (interventionZoneId != null)
         'intervention_zone_id': interventionZoneId,
       if (collectedAt != null) 'collected_at': collectedAt,
@@ -3676,6 +3420,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
       if (gpsAccuracy != null) 'gps_accuracy': gpsAccuracy,
       if (syncStatus != null) 'sync_status': syncStatus,
       if (syncErrorMessage != null) 'sync_error_message': syncErrorMessage,
+      if (isCorrection != null) 'is_correction': isCorrection,
       if (lastSectionIndex != null) 'last_section_index': lastSectionIndex,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -3686,9 +3431,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     Value<String>? clientUuid,
     Value<int>? surveyId,
     Value<int>? surveyVersionId,
-    Value<int?>? subjectId,
     Value<String?>? subjectLocalUuid,
-    Value<int?>? parentResponseId,
     Value<int?>? interventionZoneId,
     Value<DateTime>? collectedAt,
     Value<DateTime?>? syncedAt,
@@ -3697,6 +3440,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     Value<double?>? gpsAccuracy,
     Value<String>? syncStatus,
     Value<String?>? syncErrorMessage,
+    Value<bool>? isCorrection,
     Value<int>? lastSectionIndex,
     Value<DateTime>? updatedAt,
   }) {
@@ -3705,9 +3449,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
       clientUuid: clientUuid ?? this.clientUuid,
       surveyId: surveyId ?? this.surveyId,
       surveyVersionId: surveyVersionId ?? this.surveyVersionId,
-      subjectId: subjectId ?? this.subjectId,
       subjectLocalUuid: subjectLocalUuid ?? this.subjectLocalUuid,
-      parentResponseId: parentResponseId ?? this.parentResponseId,
       interventionZoneId: interventionZoneId ?? this.interventionZoneId,
       collectedAt: collectedAt ?? this.collectedAt,
       syncedAt: syncedAt ?? this.syncedAt,
@@ -3716,6 +3458,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
       gpsAccuracy: gpsAccuracy ?? this.gpsAccuracy,
       syncStatus: syncStatus ?? this.syncStatus,
       syncErrorMessage: syncErrorMessage ?? this.syncErrorMessage,
+      isCorrection: isCorrection ?? this.isCorrection,
       lastSectionIndex: lastSectionIndex ?? this.lastSectionIndex,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -3736,14 +3479,8 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     if (surveyVersionId.present) {
       map['survey_version_id'] = Variable<int>(surveyVersionId.value);
     }
-    if (subjectId.present) {
-      map['subject_id'] = Variable<int>(subjectId.value);
-    }
     if (subjectLocalUuid.present) {
       map['subject_local_uuid'] = Variable<String>(subjectLocalUuid.value);
-    }
-    if (parentResponseId.present) {
-      map['parent_response_id'] = Variable<int>(parentResponseId.value);
     }
     if (interventionZoneId.present) {
       map['intervention_zone_id'] = Variable<int>(interventionZoneId.value);
@@ -3769,6 +3506,9 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
     if (syncErrorMessage.present) {
       map['sync_error_message'] = Variable<String>(syncErrorMessage.value);
     }
+    if (isCorrection.present) {
+      map['is_correction'] = Variable<bool>(isCorrection.value);
+    }
     if (lastSectionIndex.present) {
       map['last_section_index'] = Variable<int>(lastSectionIndex.value);
     }
@@ -3785,9 +3525,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
           ..write('clientUuid: $clientUuid, ')
           ..write('surveyId: $surveyId, ')
           ..write('surveyVersionId: $surveyVersionId, ')
-          ..write('subjectId: $subjectId, ')
           ..write('subjectLocalUuid: $subjectLocalUuid, ')
-          ..write('parentResponseId: $parentResponseId, ')
           ..write('interventionZoneId: $interventionZoneId, ')
           ..write('collectedAt: $collectedAt, ')
           ..write('syncedAt: $syncedAt, ')
@@ -3796,6 +3534,7 @@ class LocalResponsesCompanion extends UpdateCompanion<ResponseRow> {
           ..write('gpsAccuracy: $gpsAccuracy, ')
           ..write('syncStatus: $syncStatus, ')
           ..write('syncErrorMessage: $syncErrorMessage, ')
+          ..write('isCorrection: $isCorrection, ')
           ..write('lastSectionIndex: $lastSectionIndex, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -5086,6 +4825,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_subjects_zone',
     'CREATE INDEX idx_subjects_zone ON local_subjects (intervention_zone_id)',
   );
+  late final Index idxSubjectsCode = Index(
+    'idx_subjects_code',
+    'CREATE INDEX idx_subjects_code ON local_subjects (external_code)',
+  );
   late final Index idxResponsesStatus = Index(
     'idx_responses_status',
     'CREATE INDEX idx_responses_status ON local_responses (sync_status)',
@@ -5106,6 +4849,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     localSettings,
     idxSubjectsServerId,
     idxSubjectsZone,
+    idxSubjectsCode,
     idxResponsesStatus,
   ];
   @override
@@ -5614,34 +5358,30 @@ typedef $$LocalZonesTableProcessedTableManager =
 typedef $$LocalSurveysTableCreateCompanionBuilder =
     LocalSurveysCompanion Function({
       Value<int> id,
-      Value<int?> organizationId,
       required String title,
       Value<String?> description,
       Value<String?> domain,
       required String surveyType,
       Value<int?> parentSurveyId,
-      required String status,
       required int surveyVersionId,
       required int versionNumber,
       required String schemaSnapshotJson,
       Value<int?> targetSubmissions,
-      Value<DateTime?> updatedAt,
+      Value<String?> subjectType,
     });
 typedef $$LocalSurveysTableUpdateCompanionBuilder =
     LocalSurveysCompanion Function({
       Value<int> id,
-      Value<int?> organizationId,
       Value<String> title,
       Value<String?> description,
       Value<String?> domain,
       Value<String> surveyType,
       Value<int?> parentSurveyId,
-      Value<String> status,
       Value<int> surveyVersionId,
       Value<int> versionNumber,
       Value<String> schemaSnapshotJson,
       Value<int?> targetSubmissions,
-      Value<DateTime?> updatedAt,
+      Value<String?> subjectType,
     });
 
 class $$LocalSurveysTableFilterComposer
@@ -5655,11 +5395,6 @@ class $$LocalSurveysTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5688,11 +5423,6 @@ class $$LocalSurveysTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get status => $composableBuilder(
-    column: $table.status,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<int> get surveyVersionId => $composableBuilder(
     column: $table.surveyVersionId,
     builder: (column) => ColumnFilters(column),
@@ -5713,8 +5443,8 @@ class $$LocalSurveysTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
+  ColumnFilters<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5730,11 +5460,6 @@ class $$LocalSurveysTableOrderingComposer
   });
   ColumnOrderings<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -5763,11 +5488,6 @@ class $$LocalSurveysTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get status => $composableBuilder(
-    column: $table.status,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<int> get surveyVersionId => $composableBuilder(
     column: $table.surveyVersionId,
     builder: (column) => ColumnOrderings(column),
@@ -5788,8 +5508,8 @@ class $$LocalSurveysTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
+  ColumnOrderings<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -5805,11 +5525,6 @@ class $$LocalSurveysTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<String> get title =>
       $composableBuilder(column: $table.title, builder: (column) => column);
@@ -5832,9 +5547,6 @@ class $$LocalSurveysTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get status =>
-      $composableBuilder(column: $table.status, builder: (column) => column);
-
   GeneratedColumn<int> get surveyVersionId => $composableBuilder(
     column: $table.surveyVersionId,
     builder: (column) => column,
@@ -5855,8 +5567,10 @@ class $$LocalSurveysTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<DateTime> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+  GeneratedColumn<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
+    builder: (column) => column,
+  );
 }
 
 class $$LocalSurveysTableTableManager
@@ -5891,62 +5605,54 @@ class $$LocalSurveysTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                Value<int?> organizationId = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String?> description = const Value.absent(),
                 Value<String?> domain = const Value.absent(),
                 Value<String> surveyType = const Value.absent(),
                 Value<int?> parentSurveyId = const Value.absent(),
-                Value<String> status = const Value.absent(),
                 Value<int> surveyVersionId = const Value.absent(),
                 Value<int> versionNumber = const Value.absent(),
                 Value<String> schemaSnapshotJson = const Value.absent(),
                 Value<int?> targetSubmissions = const Value.absent(),
-                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<String?> subjectType = const Value.absent(),
               }) => LocalSurveysCompanion(
                 id: id,
-                organizationId: organizationId,
                 title: title,
                 description: description,
                 domain: domain,
                 surveyType: surveyType,
                 parentSurveyId: parentSurveyId,
-                status: status,
                 surveyVersionId: surveyVersionId,
                 versionNumber: versionNumber,
                 schemaSnapshotJson: schemaSnapshotJson,
                 targetSubmissions: targetSubmissions,
-                updatedAt: updatedAt,
+                subjectType: subjectType,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                Value<int?> organizationId = const Value.absent(),
                 required String title,
                 Value<String?> description = const Value.absent(),
                 Value<String?> domain = const Value.absent(),
                 required String surveyType,
                 Value<int?> parentSurveyId = const Value.absent(),
-                required String status,
                 required int surveyVersionId,
                 required int versionNumber,
                 required String schemaSnapshotJson,
                 Value<int?> targetSubmissions = const Value.absent(),
-                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<String?> subjectType = const Value.absent(),
               }) => LocalSurveysCompanion.insert(
                 id: id,
-                organizationId: organizationId,
                 title: title,
                 description: description,
                 domain: domain,
                 surveyType: surveyType,
                 parentSurveyId: parentSurveyId,
-                status: status,
                 surveyVersionId: surveyVersionId,
                 versionNumber: versionNumber,
                 schemaSnapshotJson: schemaSnapshotJson,
                 targetSubmissions: targetSubmissions,
-                updatedAt: updatedAt,
+                subjectType: subjectType,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -6285,15 +5991,13 @@ typedef $$LocalSubjectsTableCreateCompanionBuilder =
     LocalSubjectsCompanion Function({
       Value<int?> id,
       required String localUuid,
-      Value<int?> organizationId,
-      Value<String?> externalCode,
+      required String externalCode,
       required String displayLabel,
       required String subjectType,
       Value<int?> interventionZoneId,
       Value<String?> metadataJson,
-      Value<String?> lastBaselineSummaryJson,
+      Value<String?> historyJson,
       required bool isSynced,
-      Value<String?> syncErrorMessage,
       required String searchText,
       Value<int> rowid,
     });
@@ -6301,15 +6005,13 @@ typedef $$LocalSubjectsTableUpdateCompanionBuilder =
     LocalSubjectsCompanion Function({
       Value<int?> id,
       Value<String> localUuid,
-      Value<int?> organizationId,
-      Value<String?> externalCode,
+      Value<String> externalCode,
       Value<String> displayLabel,
       Value<String> subjectType,
       Value<int?> interventionZoneId,
       Value<String?> metadataJson,
-      Value<String?> lastBaselineSummaryJson,
+      Value<String?> historyJson,
       Value<bool> isSynced,
-      Value<String?> syncErrorMessage,
       Value<String> searchText,
       Value<int> rowid,
     });
@@ -6363,11 +6065,6 @@ class $$LocalSubjectsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<String> get externalCode => $composableBuilder(
     column: $table.externalCode,
     builder: (column) => ColumnFilters(column),
@@ -6393,18 +6090,13 @@ class $$LocalSubjectsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get lastBaselineSummaryJson => $composableBuilder(
-    column: $table.lastBaselineSummaryJson,
+  ColumnFilters<String> get historyJson => $composableBuilder(
+    column: $table.historyJson,
     builder: (column) => ColumnFilters(column),
   );
 
   ColumnFilters<bool> get isSynced => $composableBuilder(
     column: $table.isSynced,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get syncErrorMessage => $composableBuilder(
-    column: $table.syncErrorMessage,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6458,11 +6150,6 @@ class $$LocalSubjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get externalCode => $composableBuilder(
     column: $table.externalCode,
     builder: (column) => ColumnOrderings(column),
@@ -6488,18 +6175,13 @@ class $$LocalSubjectsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get lastBaselineSummaryJson => $composableBuilder(
-    column: $table.lastBaselineSummaryJson,
+  ColumnOrderings<String> get historyJson => $composableBuilder(
+    column: $table.historyJson,
     builder: (column) => ColumnOrderings(column),
   );
 
   ColumnOrderings<bool> get isSynced => $composableBuilder(
     column: $table.isSynced,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get syncErrorMessage => $composableBuilder(
-    column: $table.syncErrorMessage,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -6523,11 +6205,6 @@ class $$LocalSubjectsTableAnnotationComposer
 
   GeneratedColumn<String> get localUuid =>
       $composableBuilder(column: $table.localUuid, builder: (column) => column);
-
-  GeneratedColumn<int> get organizationId => $composableBuilder(
-    column: $table.organizationId,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<String> get externalCode => $composableBuilder(
     column: $table.externalCode,
@@ -6554,18 +6231,13 @@ class $$LocalSubjectsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get lastBaselineSummaryJson => $composableBuilder(
-    column: $table.lastBaselineSummaryJson,
+  GeneratedColumn<String> get historyJson => $composableBuilder(
+    column: $table.historyJson,
     builder: (column) => column,
   );
 
   GeneratedColumn<bool> get isSynced =>
       $composableBuilder(column: $table.isSynced, builder: (column) => column);
-
-  GeneratedColumn<String> get syncErrorMessage => $composableBuilder(
-    column: $table.syncErrorMessage,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<String> get searchText => $composableBuilder(
     column: $table.searchText,
@@ -6628,29 +6300,25 @@ class $$LocalSubjectsTableTableManager
               ({
                 Value<int?> id = const Value.absent(),
                 Value<String> localUuid = const Value.absent(),
-                Value<int?> organizationId = const Value.absent(),
-                Value<String?> externalCode = const Value.absent(),
+                Value<String> externalCode = const Value.absent(),
                 Value<String> displayLabel = const Value.absent(),
                 Value<String> subjectType = const Value.absent(),
                 Value<int?> interventionZoneId = const Value.absent(),
                 Value<String?> metadataJson = const Value.absent(),
-                Value<String?> lastBaselineSummaryJson = const Value.absent(),
+                Value<String?> historyJson = const Value.absent(),
                 Value<bool> isSynced = const Value.absent(),
-                Value<String?> syncErrorMessage = const Value.absent(),
                 Value<String> searchText = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalSubjectsCompanion(
                 id: id,
                 localUuid: localUuid,
-                organizationId: organizationId,
                 externalCode: externalCode,
                 displayLabel: displayLabel,
                 subjectType: subjectType,
                 interventionZoneId: interventionZoneId,
                 metadataJson: metadataJson,
-                lastBaselineSummaryJson: lastBaselineSummaryJson,
+                historyJson: historyJson,
                 isSynced: isSynced,
-                syncErrorMessage: syncErrorMessage,
                 searchText: searchText,
                 rowid: rowid,
               ),
@@ -6658,29 +6326,25 @@ class $$LocalSubjectsTableTableManager
               ({
                 Value<int?> id = const Value.absent(),
                 required String localUuid,
-                Value<int?> organizationId = const Value.absent(),
-                Value<String?> externalCode = const Value.absent(),
+                required String externalCode,
                 required String displayLabel,
                 required String subjectType,
                 Value<int?> interventionZoneId = const Value.absent(),
                 Value<String?> metadataJson = const Value.absent(),
-                Value<String?> lastBaselineSummaryJson = const Value.absent(),
+                Value<String?> historyJson = const Value.absent(),
                 required bool isSynced,
-                Value<String?> syncErrorMessage = const Value.absent(),
                 required String searchText,
                 Value<int> rowid = const Value.absent(),
               }) => LocalSubjectsCompanion.insert(
                 id: id,
                 localUuid: localUuid,
-                organizationId: organizationId,
                 externalCode: externalCode,
                 displayLabel: displayLabel,
                 subjectType: subjectType,
                 interventionZoneId: interventionZoneId,
                 metadataJson: metadataJson,
-                lastBaselineSummaryJson: lastBaselineSummaryJson,
+                historyJson: historyJson,
                 isSynced: isSynced,
-                syncErrorMessage: syncErrorMessage,
                 searchText: searchText,
                 rowid: rowid,
               ),
@@ -6749,9 +6413,7 @@ typedef $$LocalResponsesTableCreateCompanionBuilder =
       required String clientUuid,
       required int surveyId,
       required int surveyVersionId,
-      Value<int?> subjectId,
       Value<String?> subjectLocalUuid,
-      Value<int?> parentResponseId,
       Value<int?> interventionZoneId,
       required DateTime collectedAt,
       Value<DateTime?> syncedAt,
@@ -6760,6 +6422,7 @@ typedef $$LocalResponsesTableCreateCompanionBuilder =
       Value<double?> gpsAccuracy,
       required String syncStatus,
       Value<String?> syncErrorMessage,
+      Value<bool> isCorrection,
       Value<int> lastSectionIndex,
       required DateTime updatedAt,
     });
@@ -6769,9 +6432,7 @@ typedef $$LocalResponsesTableUpdateCompanionBuilder =
       Value<String> clientUuid,
       Value<int> surveyId,
       Value<int> surveyVersionId,
-      Value<int?> subjectId,
       Value<String?> subjectLocalUuid,
-      Value<int?> parentResponseId,
       Value<int?> interventionZoneId,
       Value<DateTime> collectedAt,
       Value<DateTime?> syncedAt,
@@ -6780,6 +6441,7 @@ typedef $$LocalResponsesTableUpdateCompanionBuilder =
       Value<double?> gpsAccuracy,
       Value<String> syncStatus,
       Value<String?> syncErrorMessage,
+      Value<bool> isCorrection,
       Value<int> lastSectionIndex,
       Value<DateTime> updatedAt,
     });
@@ -6876,16 +6538,6 @@ class $$LocalResponsesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get subjectId => $composableBuilder(
-    column: $table.subjectId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get parentResponseId => $composableBuilder(
-    column: $table.parentResponseId,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<int> get interventionZoneId => $composableBuilder(
     column: $table.interventionZoneId,
     builder: (column) => ColumnFilters(column),
@@ -6923,6 +6575,11 @@ class $$LocalResponsesTableFilterComposer
 
   ColumnFilters<String> get syncErrorMessage => $composableBuilder(
     column: $table.syncErrorMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCorrection => $composableBuilder(
+    column: $table.isCorrection,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7032,16 +6689,6 @@ class $$LocalResponsesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get subjectId => $composableBuilder(
-    column: $table.subjectId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get parentResponseId => $composableBuilder(
-    column: $table.parentResponseId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<int> get interventionZoneId => $composableBuilder(
     column: $table.interventionZoneId,
     builder: (column) => ColumnOrderings(column),
@@ -7079,6 +6726,11 @@ class $$LocalResponsesTableOrderingComposer
 
   ColumnOrderings<String> get syncErrorMessage => $composableBuilder(
     column: $table.syncErrorMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCorrection => $composableBuilder(
+    column: $table.isCorrection,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -7160,14 +6812,6 @@ class $$LocalResponsesTableAnnotationComposer
   GeneratedColumn<int> get surveyId =>
       $composableBuilder(column: $table.surveyId, builder: (column) => column);
 
-  GeneratedColumn<int> get subjectId =>
-      $composableBuilder(column: $table.subjectId, builder: (column) => column);
-
-  GeneratedColumn<int> get parentResponseId => $composableBuilder(
-    column: $table.parentResponseId,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<int> get interventionZoneId => $composableBuilder(
     column: $table.interventionZoneId,
     builder: (column) => column,
@@ -7199,6 +6843,11 @@ class $$LocalResponsesTableAnnotationComposer
 
   GeneratedColumn<String> get syncErrorMessage => $composableBuilder(
     column: $table.syncErrorMessage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isCorrection => $composableBuilder(
+    column: $table.isCorrection,
     builder: (column) => column,
   );
 
@@ -7321,9 +6970,7 @@ class $$LocalResponsesTableTableManager
                 Value<String> clientUuid = const Value.absent(),
                 Value<int> surveyId = const Value.absent(),
                 Value<int> surveyVersionId = const Value.absent(),
-                Value<int?> subjectId = const Value.absent(),
                 Value<String?> subjectLocalUuid = const Value.absent(),
-                Value<int?> parentResponseId = const Value.absent(),
                 Value<int?> interventionZoneId = const Value.absent(),
                 Value<DateTime> collectedAt = const Value.absent(),
                 Value<DateTime?> syncedAt = const Value.absent(),
@@ -7332,6 +6979,7 @@ class $$LocalResponsesTableTableManager
                 Value<double?> gpsAccuracy = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
                 Value<String?> syncErrorMessage = const Value.absent(),
+                Value<bool> isCorrection = const Value.absent(),
                 Value<int> lastSectionIndex = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => LocalResponsesCompanion(
@@ -7339,9 +6987,7 @@ class $$LocalResponsesTableTableManager
                 clientUuid: clientUuid,
                 surveyId: surveyId,
                 surveyVersionId: surveyVersionId,
-                subjectId: subjectId,
                 subjectLocalUuid: subjectLocalUuid,
-                parentResponseId: parentResponseId,
                 interventionZoneId: interventionZoneId,
                 collectedAt: collectedAt,
                 syncedAt: syncedAt,
@@ -7350,6 +6996,7 @@ class $$LocalResponsesTableTableManager
                 gpsAccuracy: gpsAccuracy,
                 syncStatus: syncStatus,
                 syncErrorMessage: syncErrorMessage,
+                isCorrection: isCorrection,
                 lastSectionIndex: lastSectionIndex,
                 updatedAt: updatedAt,
               ),
@@ -7359,9 +7006,7 @@ class $$LocalResponsesTableTableManager
                 required String clientUuid,
                 required int surveyId,
                 required int surveyVersionId,
-                Value<int?> subjectId = const Value.absent(),
                 Value<String?> subjectLocalUuid = const Value.absent(),
-                Value<int?> parentResponseId = const Value.absent(),
                 Value<int?> interventionZoneId = const Value.absent(),
                 required DateTime collectedAt,
                 Value<DateTime?> syncedAt = const Value.absent(),
@@ -7370,6 +7015,7 @@ class $$LocalResponsesTableTableManager
                 Value<double?> gpsAccuracy = const Value.absent(),
                 required String syncStatus,
                 Value<String?> syncErrorMessage = const Value.absent(),
+                Value<bool> isCorrection = const Value.absent(),
                 Value<int> lastSectionIndex = const Value.absent(),
                 required DateTime updatedAt,
               }) => LocalResponsesCompanion.insert(
@@ -7377,9 +7023,7 @@ class $$LocalResponsesTableTableManager
                 clientUuid: clientUuid,
                 surveyId: surveyId,
                 surveyVersionId: surveyVersionId,
-                subjectId: subjectId,
                 subjectLocalUuid: subjectLocalUuid,
-                parentResponseId: parentResponseId,
                 interventionZoneId: interventionZoneId,
                 collectedAt: collectedAt,
                 syncedAt: syncedAt,
@@ -7388,6 +7032,7 @@ class $$LocalResponsesTableTableManager
                 gpsAccuracy: gpsAccuracy,
                 syncStatus: syncStatus,
                 syncErrorMessage: syncErrorMessage,
+                isCorrection: isCorrection,
                 lastSectionIndex: lastSectionIndex,
                 updatedAt: updatedAt,
               ),

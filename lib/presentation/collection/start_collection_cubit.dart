@@ -25,7 +25,9 @@ class StartCollectionState {
 
   bool get usesSubjects => survey?.type != SurveyType.adHoc;
   bool get requiresSubject => survey?.type == SurveyType.followup;
-  bool get isMissingZone => zones.isNotEmpty && zoneId == null;
+
+  /// Le serveur exige une zone pour chaque fiche.
+  bool get isMissingZone => zoneId == null;
 
   StartCollectionState copyWith({
     int? Function()? zoneId,

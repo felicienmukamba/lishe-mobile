@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/models/form_question_model.dart';
 import '../../../domain/models/gps_point.dart';
+import '../../../domain/services/form_engine_service.dart';
 import '../../../domain/services/value_ops.dart';
 import 'choice_inputs.dart';
 import 'media_inputs.dart';
@@ -63,6 +64,9 @@ class QuestionCard extends StatelessWidget {
           ],
           const SizedBox(height: 12),
           IgnorePointer(ignoring: !isEnabled, child: _input()),
+          if (error == null)
+            if (FormEngineService.alertFor(question, value) case final alert?)
+              _AlertLine(alert),
           if (error != null) ...[
             const SizedBox(height: 10),
             Row(
@@ -121,17 +125,12 @@ class QuestionCard extends StatelessWidget {
       value: value as bool?,
       onChanged: onChanged,
     ),
-    QuestionType.ratingLikert when question.options.isNotEmpty =>
-      SingleChoiceInput(
-        options: question.options,
-        value: value as String?,
-        isRequired: isRequired,
-        onChanged: onChanged,
-      ),
     QuestionType.ratingLikert => RatingInput(
       min: question.ratingMin,
       max: question.ratingMax,
-      value: toNum(value)?.toInt(),
+      minLabel: question.rules.scaleMinLabel,
+      maxLabel: question.rules.scaleMaxLabel,
+      value: (value as num?)?.toInt(),
       onChanged: onChanged,
     ),
     QuestionType.date => DateInput(
@@ -160,6 +159,42 @@ class QuestionCard extends StatelessWidget {
   };
 }
 
+/// Seuil franchi, ex. « Malnutrition aiguë sévère ». N'empêche pas de continuer.
+class _AlertLine extends StatelessWidget {
+  const _AlertLine(this.alert);
+
+  final QuestionAlert alert;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = alert.isCritical ? AppColors.error : AppColors.syncing;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            alert.isCritical ? Icons.warning : Icons.warning_amber,
+            color: color,
+            semanticLabel: alert.isCritical ? 'Alerte critique' : 'Alerte',
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              alert.label,
+              style: TextStyle(color: color, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CalculatedValue extends StatelessWidget {
   const _CalculatedValue(this.question, this.value);
 
@@ -170,8 +205,6 @@ class _CalculatedValue extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = switch (value) {
       null => 'En attente des réponses nécessaires',
-      true => 'Oui',
-      false => 'Non',
       final num v => [formatNumber(v), ?question.unit].join(' '),
       _ => '$value',
     };
@@ -188,16 +221,9 @@ class _CalculatedValue extends StatelessWidget {
             : const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                // Neutre : en vert, un classement « Sévère » rassurerait.
                 color: AppColors.ink,
               ),
       ),
     );
   }
-}
-
-/// Au plus 4 décimales, virgule française, sans zéros inutiles.
-String formatNumber(num value) {
-  final rounded = plainNumber(double.parse(value.toStringAsFixed(4)));
-  return '$rounded'.replaceAll('.', ',');
 }

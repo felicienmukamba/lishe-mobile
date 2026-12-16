@@ -183,28 +183,46 @@ class RatingInput extends StatelessWidget {
     required this.max,
     required this.value,
     required this.onChanged,
+    this.minLabel,
+    this.maxLabel,
     super.key,
   });
 
   final int min;
   final int max;
   final int? value;
+  final String? minLabel;
+  final String? maxLabel;
   final ValueChanged<Object?> onChanged;
 
   @override
-  Widget build(BuildContext context) => Wrap(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
-    runSpacing: 8,
     children: [
-      for (var i = min; i <= max; i++)
-        SizedBox(
-          width: AppTheme.touchTarget,
-          child: _ChoiceTile(
-            label: '$i',
-            isCentered: true,
-            isSelected: value == i,
-            onTap: () => onChanged(i),
-          ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (var i = min; i <= max; i++)
+            SizedBox(
+              width: AppTheme.touchTarget,
+              child: _ChoiceTile(
+                label: '$i',
+                isCentered: true,
+                isSelected: value == i,
+                onTap: () => onChanged(i),
+              ),
+            ),
+        ],
+      ),
+      if (minLabel != null || maxLabel != null)
+        Text(
+          [
+            if (minLabel != null) '$min : $minLabel',
+            if (maxLabel != null) '$max : $maxLabel',
+          ].join('   '),
+          style: const TextStyle(color: AppColors.muted),
         ),
     ],
   );

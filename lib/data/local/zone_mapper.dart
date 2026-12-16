@@ -6,7 +6,7 @@ import '../../domain/models/json_utils.dart';
 import 'app_database.dart';
 
 LocalZonesCompanion zoneFromJson(Map<String, dynamic> json) {
-  final coordinates = decodeJsonField(json['coordinates_json']);
+  final coordinates = decodeJsonField(json['coordinates']);
   return LocalZonesCompanion.insert(
     id: Value(requireInt(json['id'], 'zone.id')),
     parentId: Value(asInt(json['parent_id'])),

@@ -3,17 +3,19 @@ import 'form_section_model.dart';
 import 'json_utils.dart';
 import 'question_condition_model.dart';
 
-/// Formulaire complet et figé, issu de `schema_snapshot_json`.
+/// Formulaire complet et figé, tel que publié par le serveur
+/// (`SurveyPublisherService::snapshot`). L'ordre des listes fait foi.
 class SurveySchema {
-  SurveySchema({required this.sections, this.conditions = const []})
+  SurveySchema({required this.sections})
     : questions = [for (final s in sections) ...s.questions],
       questionsByCode = {
         for (final s in sections)
           for (final q in s.questions) q.code: q,
       };
 
+  static const supportedFormat = 1;
+
   final List<FormSectionModel> sections;
-  final List<QuestionConditionModel> conditions;
 
   /// Toutes les questions, dans l'ordre du formulaire.
   final List<FormQuestionModel> questions;
@@ -21,71 +23,43 @@ class SurveySchema {
 
   /// Lève une [FormatException] si le schéma est incohérent.
   factory SurveySchema.fromJson(Map<String, dynamic> json) {
-    final rawSections = sortByOrder(asMapList(json['sections']));
-    final sections = [
-      for (final (index, section) in rawSections.indexed)
-        FormSectionModel.fromJson(section, index),
-    ];
-    final codes = <String>{};
+    if ((asInt(json['schema_format']) ?? 1) > supportedFormat) {
+      throw const FormatException(
+        'ce formulaire demande une version plus récente de l\'application',
+      );
+    }
+    final rawSections = asMapList(json['sections']);
     final codesById = <int, String>{};
-    for (final section in sections) {
-      for (final question in section.questions) {
-        if (!codes.add(question.code)) {
-          throw FormatException(
-            'Code de question en double : ${question.code}',
-          );
+    for (final section in rawSections) {
+      for (final question in asMapList(section['questions'])) {
+        final id = requireInt(question['id'], 'question.id');
+        final code =
+            asText(question['code']) ??
+            (throw FormatException('Question $id sans code'));
+        if (codesById.containsValue(code)) {
+          throw FormatException('Code de question en double : $code');
         }
-        codesById[question.id] = question.code;
+        codesById[id] = code;
       }
     }
-    if (codes.isEmpty) {
+    if (codesById.isEmpty) {
       throw const FormatException('Le formulaire ne contient aucune question');
     }
-    final sectionCodes = {for (final s in sections) s.code};
-    final sectionCodesById = {
-      for (final s in sections)
-        if (s.id != null) s.id!: s.code,
-    };
-
-    QuestionConditionModel parse(
-      Map<String, dynamic> raw, {
-      String? owner,
-      String? ownerSection,
-    }) => QuestionConditionModel.fromJson(
-      raw,
-      questionCodesById: codesById,
-      sectionCodesById: sectionCodesById,
-      ownerCode: owner,
-      ownerSectionCode: ownerSection,
-    );
-
-    final conditions = [
-      for (final raw in asMapList(json['question_conditions'])) parse(raw),
-      for (final (index, section) in rawSections.indexed) ...[
-        for (final raw in asMapList(section['conditions']))
-          parse(raw, ownerSection: sections[index].code),
-        for (final question in asMapList(section['questions']))
-          for (final raw in asMapList(question['conditions']))
-            parse(
-              raw,
-              owner:
-                  asText(question['code']) ?? codesById[asInt(question['id'])],
+    return SurveySchema(
+      sections: [
+        for (final (index, section) in rawSections.indexed)
+          FormSectionModel(
+            title: asText(section['title']) ?? 'Section ${index + 1}',
+            description: asText(section['description']),
+            visibility: SectionVisibilityRule.fromJson(
+              asMap(section['visibility_rule']),
             ),
+            questions: [
+              for (final question in asMapList(section['questions']))
+                FormQuestionModel.fromJson(question, codesById),
+            ],
+          ),
       ],
-    ];
-    for (final condition in conditions) {
-      final target = condition.targetQuestionCode;
-      final section = condition.targetSectionCode;
-      if (!codes.contains(condition.sourceCode) ||
-          (target != null &&
-              target != QuestionConditionModel.endOfForm &&
-              !codes.contains(target)) ||
-          (section != null && !sectionCodes.contains(section))) {
-        throw FormatException(
-          'Condition sur « ${condition.sourceCode} » : référence introuvable',
-        );
-      }
-    }
-    return SurveySchema(sections: sections, conditions: conditions);
+    );
   }
 }

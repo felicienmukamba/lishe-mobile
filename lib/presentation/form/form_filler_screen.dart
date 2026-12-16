@@ -273,29 +273,26 @@ class _FormFillerViewState extends State<_FormFillerView> {
               subject.displayLabel,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            subtitle: subject.externalCode == null
-                ? null
-                : Text(subject.externalCode!),
+            subtitle: Text(subject.externalCode),
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [BaselineSummary(subject)],
-          ),
-        ),
-      if (subject?.syncError != null)
-        NoticeBox(
-          color: AppColors.error,
-          icon: Icons.person_off_outlined,
-          message: '${subject!.displayLabel} : ${subject.syncError}',
-          action: OutlinedButton(
-            onPressed: () async {
-              await showSubjectForm(
-                context,
-                context.read<AppServices>(),
-                subject: subject,
-              );
-              await _cubit.refreshSubject();
-            },
-            child: const Text('Corriger l\'entité'),
+            children: [
+              BaselineSummary(state.previous),
+              if (state.isEditable && !subject.isSynced) ...[
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () async {
+                    await showSubjectForm(
+                      context,
+                      context.read<AppServices>(),
+                      subject: subject,
+                    );
+                    await _cubit.refreshSubject();
+                  },
+                  child: const Text('Corriger l\'entité'),
+                ),
+              ],
+            ],
           ),
         ),
     ];

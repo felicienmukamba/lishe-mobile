@@ -4,28 +4,37 @@ import '../../app_services.dart';
 import '../../domain/models/subject_model.dart';
 
 /// Création d'une entité hors ligne, ou correction d'une entité ([subject]) que
-/// le serveur n'a pas encore acceptée. Renvoie l'entité enregistrée.
+/// le serveur ne connaît pas encore. Renvoie l'entité enregistrée.
 Future<SubjectModel?> showSubjectForm(
   BuildContext context,
   AppServices services, {
   SubjectModel? subject,
   int? zoneId,
   String initialName = '',
+  String? defaultType,
 }) => showModalBottomSheet<SubjectModel>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => _SubjectForm(services, subject, zoneId, initialName),
+  builder: (_) =>
+      _SubjectForm(services, subject, zoneId, initialName, defaultType),
 );
 
 class _SubjectForm extends StatefulWidget {
-  const _SubjectForm(this.services, this.subject, this.zoneId, this.name);
+  const _SubjectForm(
+    this.services,
+    this.subject,
+    this.zoneId,
+    this.name,
+    this.defaultType,
+  );
 
   final AppServices services;
   final SubjectModel? subject;
   final int? zoneId;
   final String name;
+  final String? defaultType;
 
   @override
   State<_SubjectForm> createState() => _SubjectFormState();
@@ -37,8 +46,12 @@ class _SubjectFormState extends State<_SubjectForm> {
     text: widget.subject?.displayLabel ?? widget.name,
   );
   late final _code = TextEditingController(text: widget.subject?.externalCode);
-  late String _type = widget.subject?.subjectType ?? SubjectType.household.wire;
+  late String _type =
+      widget.subject?.subjectType ??
+      widget.defaultType ??
+      SubjectType.household.wire;
   bool _saving = false;
+  String? _codeError;
 
   @override
   void dispose() {
@@ -52,6 +65,15 @@ class _SubjectFormState extends State<_SubjectForm> {
     setState(() => _saving = true);
     final repository = widget.services.subjects;
     final existing = widget.subject;
+    final namesake = await repository.findByCode(_code.text);
+    if (namesake != null && namesake.localUuid != existing?.localUuid) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _codeError = 'Code déjà utilisé par ${namesake.displayLabel}';
+      });
+      return;
+    }
     final SubjectModel? saved;
     if (existing == null) {
       saved = await repository.create(
@@ -65,12 +87,21 @@ class _SubjectFormState extends State<_SubjectForm> {
         existing.localUuid,
         displayLabel: _name.text,
         subjectType: _type,
-        externalCode: _code.text,
+        externalCode: _code.text.trim().isEmpty
+            ? existing.externalCode
+            : _code.text,
       );
       saved = await repository.find(existing.localUuid);
     }
     if (mounted) Navigator.pop(context, saved);
   }
+
+  static Widget? _noCounter(
+    BuildContext context, {
+    required int currentLength,
+    required bool isFocused,
+    required int? maxLength,
+  }) => null;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -92,6 +123,7 @@ class _SubjectFormState extends State<_SubjectForm> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             initialValue: _type,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Type'),
             items: [
               for (final wire in {
@@ -109,6 +141,8 @@ class _SubjectFormState extends State<_SubjectForm> {
           TextFormField(
             key: const Key('subject-name'),
             controller: _name,
+            maxLength: 255,
+            buildCounter: _noCounter,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Nom'),
             validator: (value) => value == null || value.trim().isEmpty
@@ -117,12 +151,21 @@ class _SubjectFormState extends State<_SubjectForm> {
           ),
           const SizedBox(height: 14),
           TextFormField(
+            key: const Key('subject-code'),
             controller: _code,
+            maxLength: 100,
+            buildCounter: _noCounter,
             textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Code (facultatif)',
-              helperText: 'Ex. numéro inscrit sur la carte du ménage',
+              helperText: 'Ex. numéro de la carte. Vide : attribué ici.',
+              helperMaxLines: 2,
+              errorText: _codeError,
+              errorMaxLines: 3,
             ),
+            onChanged: (_) {
+              if (_codeError != null) setState(() => _codeError = null);
+            },
           ),
           const SizedBox(height: 20),
           FilledButton(

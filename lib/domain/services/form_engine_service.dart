@@ -1,5 +1,6 @@
+import 'dart:math' as math;
+
 import '../models/form_question_model.dart';
-import '../models/gps_point.dart';
 import '../models/question_condition_model.dart';
 import '../models/survey_schema.dart';
 import 'expression_evaluator.dart';
@@ -41,6 +42,11 @@ class ValidationIssue {
 
 /// Évalue conditions, calculs et validations. Aucun accès aux données : le même
 /// code sert à la saisie, à la finalisation et aux tests.
+///
+/// Reproduit `app/Support/Forms/FormEngine.php`. Le serveur réévalue chaque
+/// fiche reçue : un écart ferait refuser une saisie valide. Comme lui, on
+/// parcourt le formulaire une seule fois, car la publication garantit que
+/// chaque règle ne dépend que de questions précédentes.
 class FormEngineService {
   final _expressions = <String, Expression>{};
 
@@ -52,7 +58,7 @@ class FormEngineService {
   void checkSchema(SurveySchema schema) {
     for (final question in schema.questions) {
       final formula = question.formula;
-      if (formula == null) continue;
+      if (question.type != QuestionType.calculated || formula == null) continue;
       for (final code in _compile(formula).references) {
         if (!schema.questionsByCode.containsKey(code)) {
           throw FormatException(
@@ -65,168 +71,140 @@ class FormEngineService {
 
   FormEvaluation evaluate(
     SurveySchema schema,
-    Map<String, Object?> rawAnswers, {
-    required DateTime referenceDate,
-  }) {
-    final questions = schema.questions;
-    final indexByCode = {for (final (i, q) in questions.indexed) q.code: i};
-    final sectionStart = <String, int>{};
-    var offset = 0;
-    for (final section in schema.sections) {
-      sectionStart[section.code] = offset;
-      offset += section.questions.length;
-    }
-    final jumps = <String, List<(QuestionConditionModel, int)>>{};
-    final byQuestion = <String, List<QuestionConditionModel>>{};
-    final bySection = <String, List<QuestionConditionModel>>{};
-    for (final condition in schema.conditions) {
-      final target = condition.targetQuestionCode;
-      final section = condition.targetSectionCode;
-      if (condition.action == ConditionAction.jumpTo) {
-        final index = target == QuestionConditionModel.endOfForm
-            ? questions.length
-            : target != null
-            ? indexByCode[target]!
-            : sectionStart[section]!;
-        (jumps[condition.sourceCode] ??= []).add((condition, index));
-      } else if (target != null) {
-        (byQuestion[target] ??= []).add(condition);
-      } else {
-        (bySection[section!] ??= []).add(condition);
-      }
-    }
+    Map<String, Object?> rawAnswers,
+  ) {
+    final visible = <String>{};
+    final required = <String>{};
+    final answers = <String, Object?>{};
+    final scores = <String, double?>{};
+    final visibleSections = <int>[];
+    final jumps = _jumpsBySource(schema);
+    var skipUntil = -1;
+    var position = 0;
 
-    final values = <String, Object?>{
-      for (final q in questions)
-        if (q.type != QuestionType.calculated && isAnswered(rawAnswers[q.code]))
-          q.code: rawAnswers[q.code],
-    };
-    final context = ExpressionContext(
-      values: values,
-      today: isoDate(referenceDate),
+    bool allMatch(List<QuestionConditionModel> conditions) => conditions.every(
+      (c) => conditionMatches(c.operator, answers[c.sourceCode], c.expected),
     );
-    var visible = <String>{for (final q in questions) q.code};
 
-    // Une passe suffit quand chaque règle dépend de questions précédentes ; les
-    // suivantes traitent les références vers l'aval. La borne arrête un schéma
-    // circulaire.
-    for (var pass = 0; pass < 25; pass++) {
-      var changed = false;
-      final nextVisible = <String>{};
-      var skipUntil = 0;
-      var index = 0;
-      for (final section in schema.sections) {
-        final sectionVisible = _isShown(bySection[section.code], values);
-        for (final question in section.questions) {
-          final code = question.code;
-          final shown =
-              index >= skipUntil &&
-              sectionVisible &&
-              _isShown(byQuestion[code], values);
-          Object? value;
-          if (shown) {
-            nextVisible.add(code);
-            if (question.type == QuestionType.calculated) {
-              final result = _compile(question.formula!).evaluate(context);
-              value = result is num ? plainNumber(result) : result;
-            } else {
-              value = rawAnswers[code];
-            }
-            if (!isAnswered(value)) value = null;
-          }
-          if (values[code] != value) changed = true;
-          if (value == null) {
-            values.remove(code);
-          } else {
-            values[code] = value;
-          }
-          if (shown) {
-            for (final (condition, target)
-                in jumps[code] ?? const <(QuestionConditionModel, int)>[]) {
-              if (target > index && matches(condition, value)) {
-                skipUntil = target;
-                break;
-              }
-            }
-          }
-          index++;
-        }
-      }
-      if (nextVisible.length != visible.length ||
-          !nextVisible.containsAll(visible)) {
-        changed = true;
-      }
-      visible = nextVisible;
-      if (!changed) break;
+    /// `null` si la question ne porte aucune règle pour cette action.
+    bool? applies(FormQuestionModel question, ConditionAction action) {
+      final groups = _groups(question, action);
+      return groups.isEmpty ? null : groups.any(allMatch);
     }
 
-    bool required(FormQuestionModel q) =>
-        visible.contains(q.code) &&
-        q.type != QuestionType.calculated &&
-        (q.isRequired ||
-            _holds(byQuestion[q.code], ConditionAction.require, values) ==
-                true);
+    for (final (sectionIndex, section) in schema.sections.indexed) {
+      final rule = section.visibility;
+      bool holds(
+        ({String code, ConditionOperator operator, String? expected}) c,
+      ) => conditionMatches(c.operator, answers[c.code], c.expected);
+      final sectionVisible =
+          rule == null ||
+          (rule.any
+              ? rule.conditions.any(holds)
+              : rule.conditions.every(holds));
+      var hasVisible = false;
+
+      for (final question in section.questions) {
+        final code = question.code;
+        if (sectionVisible &&
+            position >= skipUntil &&
+            applies(question, ConditionAction.show) != false &&
+            applies(question, ConditionAction.hide) != true) {
+          visible.add(code);
+          hasVisible = true;
+          final isCalculated = question.type == QuestionType.calculated;
+          if (!isCalculated &&
+              (question.isRequired ||
+                  applies(question, ConditionAction.require) == true)) {
+            required.add(code);
+          }
+          final result = isCalculated
+              ? _compile(question.formula!).evaluate(scores)
+              : null;
+          final value = isCalculated
+              ? (result == null ? null : plainNumber(result))
+              : rawAnswers[code];
+          if (isAnswered(value)) {
+            answers[code] = value;
+            scores[code] = score(question, value);
+          }
+        }
+        for (final (target, conditions)
+            in jumps[position] ??
+                const <(int, List<QuestionConditionModel>)>[]) {
+          if (allMatch(conditions)) skipUntil = math.max(skipUntil, target);
+        }
+        position++;
+      }
+      if (hasVisible) visibleSections.add(sectionIndex);
+    }
 
     return FormEvaluation(
-      answers: values,
+      answers: answers,
       visibleQuestions: visible,
-      requiredQuestions: {
-        for (final q in questions)
-          if (required(q)) q.code,
-      },
-      visibleSections: [
-        for (final (i, section) in schema.sections.indexed)
-          if (section.questions.any((q) => visible.contains(q.code))) i,
-      ],
+      requiredQuestions: required,
+      visibleSections: visibleSections,
     );
   }
 
-  bool _isShown(
-    List<QuestionConditionModel>? conditions,
-    Map<String, Object?> values,
-  ) =>
-      _holds(conditions, ConditionAction.show, values) != false &&
-      _holds(conditions, ConditionAction.hide, values) != true;
-
-  /// Résultat combiné des règles [action] d'une cible, `null` s'il n'y en a pas.
-  bool? _holds(
-    List<QuestionConditionModel>? conditions,
-    ConditionAction action,
-    Map<String, Object?> values,
-  ) {
-    if (conditions == null) return null;
-    final rules = conditions.where((c) => c.action == action);
-    if (rules.isEmpty) return null;
-    bool test(QuestionConditionModel c) => matches(c, values[c.sourceCode]);
-    return rules.any((c) => c.matchAny) ? rules.any(test) : rules.every(test);
+  /// Valeur numérique d'une réponse : poids des options choisies, sinon le
+  /// nombre lui-même.
+  static double? score(FormQuestionModel question, Object? value) {
+    if (question.options.isNotEmpty) {
+      final selected = value is List ? value : [value];
+      final weights = [
+        for (final option in question.options)
+          if (selected.contains(option.value)) ?option.weight,
+      ];
+      if (weights.isNotEmpty) return weights.reduce((a, b) => a + b);
+    }
+    return switch (value) {
+      final bool v => v ? 1 : 0,
+      final num v => v.toDouble(),
+      final String v => parseNumeric(v),
+      _ => null,
+    };
   }
 
-  /// Une question sans réponse ne satisfait aucune règle, `not_equals` compris :
-  /// rien n'apparaît avant que l'enquêteur ait répondu. Seul `is_answered` avec
-  /// la valeur `false` teste l'absence de réponse.
-  bool matches(QuestionConditionModel condition, Object? actual) {
-    final expected = condition.value;
-    if (condition.operator == ConditionOperator.isAnswered) {
-      return isAnswered(actual) == (toBool(expected) ?? true);
+  /// Premier seuil d'alerte franchi, dans l'ordre défini par le formulaire.
+  static QuestionAlert? alertFor(FormQuestionModel question, Object? value) {
+    if (question.rules.alerts.isEmpty || !isAnswered(value)) return null;
+    final number = score(question, value);
+    if (number == null) return null;
+    return question.rules.alerts.where((a) => a.matches(number)).firstOrNull;
+  }
+
+  static Iterable<List<QuestionConditionModel>> _groups(
+    FormQuestionModel question,
+    ConditionAction action,
+  ) {
+    final groups = <int, List<QuestionConditionModel>>{};
+    for (final condition in question.conditions) {
+      if (condition.action == action) {
+        (groups[condition.group] ??= []).add(condition);
+      }
     }
-    if (!isAnswered(actual)) return false;
-    return switch (condition.operator) {
-      ConditionOperator.equals => looseEquals(actual, expected),
-      ConditionOperator.notEquals => !looseEquals(actual, expected),
-      ConditionOperator.greaterThan =>
-        (looseCompare(actual, expected) ?? 0) > 0,
-      ConditionOperator.lessThan => (looseCompare(actual, expected) ?? 0) < 0,
-      ConditionOperator.isIn => toValueList(expected).any(
-        (item) => actual is List
-            ? actual.any((a) => looseEquals(a, item))
-            : looseEquals(actual, item),
-      ),
-      ConditionOperator.contains =>
-        actual is List
-            ? actual.any((a) => looseEquals(a, expected))
-            : '$actual'.toLowerCase().contains('$expected'.toLowerCase()),
-      ConditionOperator.isAnswered => throw StateError('traité plus haut'),
+    return groups.values;
+  }
+
+  /// Sauts rangés par position de leur dernière question source : c'est là que
+  /// toutes leurs conditions sont connues.
+  static Map<int, List<(int, List<QuestionConditionModel>)>> _jumpsBySource(
+    SurveySchema schema,
+  ) {
+    final positions = {
+      for (final (index, q) in schema.questions.indexed) q.code: index,
     };
+    final jumps = <int, List<(int, List<QuestionConditionModel>)>>{};
+    for (final question in schema.questions) {
+      for (final group in _groups(question, ConditionAction.jumpTo)) {
+        final last = group
+            .map((c) => positions[c.sourceCode]!)
+            .reduce(math.max);
+        (jumps[last] ??= []).add((positions[question.code]!, group));
+      }
+    }
+    return jumps;
   }
 
   /// Problèmes des questions visibles, dans l'ordre du formulaire.
@@ -241,13 +219,11 @@ class FormEngineService {
       for (final question in section.questions) {
         if (!evaluation.visibleQuestions.contains(question.code)) continue;
         final value = evaluation.answers[question.code];
-        String? message;
-        if (value != null) {
-          final violation = _violation(question, value, today);
-          if (violation != null) message = question.rules.message ?? violation;
-        } else if (evaluation.requiredQuestions.contains(question.code)) {
-          message = 'Réponse obligatoire';
-        }
+        final message = value != null
+            ? _violation(question, value, today)
+            : evaluation.requiredQuestions.contains(question.code)
+            ? 'Réponse obligatoire'
+            : null;
         if (message != null) {
           issues.add(
             ValidationIssue(
@@ -272,14 +248,15 @@ class FormEngineService {
           return 'Nombre entier attendu';
         }
         return _rangeViolation(rules, value);
-      case QuestionType.calculated:
+      case QuestionType.calculated || QuestionType.ratingLikert:
         return value is num ? _rangeViolation(rules, value) : null;
       case QuestionType.shortText || QuestionType.longText:
         final text = '$value'.trim();
-        if (rules.minLength case final min? when text.length < min) {
+        final length = text.runes.length;
+        if (rules.minLength case final min? when length < min) {
           return 'Au moins $min caractères';
         }
-        if (rules.maxLength case final max? when text.length > max) {
+        if (rules.maxLength case final max? when length > max) {
           return 'Au plus $max caractères';
         }
         if (rules.pattern case final pattern? when !pattern.hasMatch(text)) {
@@ -288,10 +265,10 @@ class FormEngineService {
         return null;
       case QuestionType.multipleChoice:
         final count = (value as List).length;
-        if (rules.minSelected case final min? when count < min) {
+        if (rules.minSelections case final min? when count < min) {
           return 'Sélectionnez au moins $min réponse(s)';
         }
-        if (rules.maxSelected case final max? when count > max) {
+        if (rules.maxSelections case final max? when count > max) {
           return 'Sélectionnez au plus $max réponse(s)';
         }
         return null;
@@ -306,18 +283,11 @@ class FormEngineService {
           return 'Date postérieure au ${frenchDate(bound(max))}';
         }
         return null;
-      case QuestionType.gps:
-        if (rules.maxAccuracy case final max?
-            when value is GpsPoint && value.accuracy > max) {
-          return 'Précision insuffisante '
-              '(${value.accuracy.round()} m, maximum ${max.round()} m)';
-        }
-        return null;
       case QuestionType.singleChoice ||
           QuestionType.dropdown ||
           QuestionType.time ||
           QuestionType.boolean ||
-          QuestionType.ratingLikert ||
+          QuestionType.gps ||
           QuestionType.photo:
         return null;
     }

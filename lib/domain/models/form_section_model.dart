@@ -1,32 +1,16 @@
 import 'form_question_model.dart';
-import 'json_utils.dart';
+import 'question_condition_model.dart';
 
 class FormSectionModel {
   const FormSectionModel({
-    required this.code,
     required this.title,
     required this.questions,
-    this.id,
     this.description,
+    this.visibility,
   });
 
-  final int? id;
-  final String code;
   final String title;
   final String? description;
+  final SectionVisibilityRule? visibility;
   final List<FormQuestionModel> questions;
-
-  factory FormSectionModel.fromJson(Map<String, dynamic> json, int index) {
-    final id = asInt(json['id']);
-    return FormSectionModel(
-      id: id,
-      code: asText(json['code']) ?? 's${id ?? index + 1}',
-      title: asText(json['title']) ?? 'Section ${index + 1}',
-      description: asText(json['description']),
-      questions: [
-        for (final question in sortByOrder(asMapList(json['questions'])))
-          FormQuestionModel.fromJson(question),
-      ],
-    );
-  }
 }

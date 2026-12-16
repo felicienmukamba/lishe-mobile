@@ -22,6 +22,7 @@ class SurveyModel {
     this.description,
     this.domain,
     this.targetSubmissions,
+    this.subjectType,
     this.collectedCount = 0,
   });
 
@@ -33,6 +34,9 @@ class SurveyModel {
   final String? domain;
   final SurveyType type;
   final int? targetSubmissions;
+
+  /// Type d'entité suivi par l'enquête, s'il est précisé.
+  final String? subjectType;
 
   /// Fiches finalisées sur cet appareil (hors brouillons).
   final int collectedCount;

@@ -25,6 +25,7 @@ class FormFillerState {
     required this.sectionIndex,
     required this.isEditable,
     this.subject,
+    this.previous,
     this.settled = const {},
     this.checkedSections = const {},
     this.saveState = SaveState.saved,
@@ -34,6 +35,9 @@ class FormFillerState {
   final SurveyResponseModel response;
   final SurveySchema schema;
   final SubjectModel? subject;
+
+  /// Collecte précédente de [subject].
+  final PreviousCollection? previous;
 
   /// Réponses saisies, y compris celles de questions actuellement masquées :
   /// elles reviennent si l'enquêteur corrige la réponse qui les masquait.
@@ -90,6 +94,7 @@ class FormFillerState {
     response: response ?? this.response,
     schema: schema,
     subject: subject ?? this.subject,
+    previous: previous,
     answers: answers ?? this.answers,
     evaluation: evaluation ?? this.evaluation,
     issues: issues ?? this.issues,
@@ -132,6 +137,13 @@ class FormFillerCubit extends Cubit<FormFillerState?> {
     final subject = subjectKey == null
         ? null
         : await _services.subjects.find(subjectKey);
+    final previous = subject == null
+        ? null
+        : await _services.responses.previousOf(
+            subject,
+            before: response.collectedAt,
+            excluding: clientUuid,
+          );
     final answers = await _services.responses.loadAnswers(clientUuid, schema);
     // Une fiche prête s'ouvre en lecture : la modifier la retire de la file.
     final isEditable =
@@ -140,7 +152,7 @@ class FormFillerCubit extends Cubit<FormFillerState?> {
         await _services.responses.beginEdit(clientUuid);
     if (isClosed) return;
 
-    final evaluation = _evaluate(schema, answers, response);
+    final evaluation = _services.engine.evaluate(schema, answers);
     final visible = evaluation.visibleSections;
     _savedSection = response.lastSectionIndex;
     final resumeAt = isEditable && visible.contains(_savedSection)
@@ -151,6 +163,7 @@ class FormFillerCubit extends Cubit<FormFillerState?> {
         response: response,
         schema: schema,
         subject: subject,
+        previous: previous,
         answers: answers,
         evaluation: evaluation,
         issues: _validate(schema, evaluation, response),
@@ -160,16 +173,6 @@ class FormFillerCubit extends Cubit<FormFillerState?> {
       ),
     );
   }
-
-  FormEvaluation _evaluate(
-    SurveySchema schema,
-    Map<String, Object?> answers,
-    SurveyResponseModel response,
-  ) => _services.engine.evaluate(
-    schema,
-    answers,
-    referenceDate: response.collectedAt,
-  );
 
   List<ValidationIssue> _validate(
     SurveySchema schema,
@@ -185,7 +188,7 @@ class FormFillerCubit extends Cubit<FormFillerState?> {
     final current = state;
     if (current == null || !current.isEditable) return;
     final answers = {...current.answers, question.code: value};
-    final evaluation = _evaluate(current.schema, answers, current.response);
+    final evaluation = _services.engine.evaluate(current.schema, answers);
     final isTyped = question.type.isText || question.type.isNumeric;
     _dirty.add(question.code);
     emit(

@@ -11,9 +11,6 @@ class SurveyRepository {
 
   final AppDatabase _db;
 
-  /// Statuts serveur pour lesquels de nouvelles fiches sont acceptées.
-  static const openStatuses = ['active', 'published'];
-
   Stream<List<SurveyModel>> watchOpenSurveys() {
     final s = _db.localSurveys;
     final r = _db.localResponses;
@@ -23,7 +20,6 @@ class SurveyRepository {
             leftOuterJoin(r, r.surveyId.equalsExp(s.id), useColumns: false),
           ])
           ..addColumns([collected])
-          ..where(s.status.isIn(openStatuses))
           ..groupBy([s.id])
           ..orderBy([OrderingTerm.asc(s.title)]);
     return query.watch().map(
@@ -69,6 +65,7 @@ class SurveyRepository {
     domain: row.domain,
     type: SurveyType.parse(row.surveyType),
     targetSubmissions: row.targetSubmissions,
+    subjectType: row.subjectType,
     collectedCount: collected,
   );
 }

@@ -6,7 +6,6 @@ import '../../core/services/secure_store.dart';
 import '../../core/utils/password_verifier.dart';
 import '../../domain/models/user_session.dart';
 import '../local/app_database.dart';
-import '../local/zone_mapper.dart';
 import '../remote/api_models.dart';
 import '../remote/lishe_api.dart';
 import 'response_repository.dart';
@@ -40,7 +39,11 @@ class AuthRepository {
   Future<void> login(String email, String password) async {
     final LoginResult result;
     try {
-      result = await _api.login(email: email.trim(), password: password);
+      result = await _api.login(
+        email: email.trim(),
+        password: password,
+        deviceId: await _secureStore.deviceId(),
+      );
     } on NetworkException {
       return _unlockOffline(email, password);
     }
@@ -67,26 +70,18 @@ class AuthRepository {
 
     await _secureStore.writeToken(result.token);
     await _secureStore.writeVerifier(await PasswordVerifier.create(password));
-    await _db.transaction(() async {
-      await _db
-          .into(_db.localAuthSession)
-          .insertOnConflictUpdate(
-            LocalAuthSessionCompanion.insert(
-              userId: Value(result.userId),
-              organizationId: Value(result.organizationId),
-              name: result.name,
-              email: result.email,
-              role: result.role,
-              isLocked: const Value(false),
-            ),
-          );
-      await _db.batch(
-        (b) => b.insertAllOnConflictUpdate(
-          _db.localZones,
-          result.zones.map(zoneFromJson),
-        ),
-      );
-    });
+    await _db
+        .into(_db.localAuthSession)
+        .insertOnConflictUpdate(
+          LocalAuthSessionCompanion.insert(
+            userId: Value(result.userId),
+            organizationId: Value(result.organizationId),
+            name: result.name,
+            email: result.email,
+            role: result.role,
+            isLocked: const Value(false),
+          ),
+        );
   }
 
   Future<void> _unlockOffline(String email, String password) async {

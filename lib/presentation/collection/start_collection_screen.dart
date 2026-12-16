@@ -33,6 +33,10 @@ class _StartCollectionView extends StatelessWidget {
   }
 
   Future<void> _preview(BuildContext context, SubjectModel subject) async {
+    final previous = await context.read<AppServices>().responses.previousOf(
+      subject,
+    );
+    if (!context.mounted) return;
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -50,7 +54,7 @@ class _StartCollectionView extends StatelessWidget {
             const SizedBox(height: 4),
             Text(_describe(subject)),
             const SizedBox(height: 16),
-            BaselineSummary(subject),
+            BaselineSummary(previous),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
@@ -69,13 +73,14 @@ class _StartCollectionView extends StatelessWidget {
       context.read<AppServices>(),
       zoneId: state.zoneId,
       initialName: state.query,
+      defaultType: state.survey?.subjectType,
     );
     if (subject != null && context.mounted) await _start(context, subject);
   }
 
   static String _describe(SubjectModel subject) => [
     SubjectType.labelOf(subject.subjectType),
-    ?subject.externalCode,
+    subject.externalCode,
     if (!subject.isSynced) 'créé sur cet appareil',
   ].join(', ');
 
@@ -173,12 +178,16 @@ class _StartCollectionView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (state.isMissingZone)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 10),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'Choisissez une zone pour créer une fiche ou une entité.',
+                    state.zones.isEmpty
+                        ? 'Aucune zone ne vous est affectée. Mettez à jour les '
+                              'enquêtes ou prévenez votre superviseur.'
+                        : 'Choisissez une zone pour créer une fiche ou une '
+                              'entité.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.muted),
+                    style: const TextStyle(color: AppColors.muted),
                   ),
                 ),
               if (state.usesSubjects)

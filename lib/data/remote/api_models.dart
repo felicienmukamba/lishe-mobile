@@ -9,7 +9,6 @@ class LoginResult {
     required this.name,
     required this.email,
     required this.role,
-    required this.zones,
   });
 
   final String token;
@@ -18,7 +17,6 @@ class LoginResult {
   final String name;
   final String email;
   final String role;
-  final List<Map<String, dynamic>> zones;
 
   factory LoginResult.fromJson(Map<String, dynamic> json) {
     final token = asText(json['token']);
@@ -31,11 +29,10 @@ class LoginResult {
     return LoginResult(
       token: token,
       userId: userId,
-      organizationId: asInt(user['organization_id']),
+      organizationId: asInt(asMap(user['organization'])['id']),
       name: asText(user['name']) ?? email,
       email: email,
       role: asText(user['role']) ?? 'enumerator',
-      zones: asMapList(json['zones']),
     );
   }
 }
@@ -43,88 +40,76 @@ class LoginResult {
 class PullPayload {
   const PullPayload({
     required this.serverTime,
+    required this.isDelta,
     required this.zones,
     required this.surveys,
+    required this.activeSurveyIds,
     required this.subjects,
-    required this.deletedZoneIds,
-    required this.deletedSurveyIds,
-    required this.deletedSubjectIds,
+    required this.responseStatuses,
   });
 
   final String? serverTime;
+
+  /// Faux : [subjects] est la liste complète, et non les seuls changements.
+  final bool isDelta;
+
+  /// Toujours la liste complète.
   final List<Map<String, dynamic>> zones;
   final List<Map<String, dynamic>> surveys;
+
+  /// Toutes les enquêtes encore affectées, modifiées ou non.
+  final Set<int> activeSurveyIds;
   final List<Map<String, dynamic>> subjects;
-  final Set<int> deletedZoneIds;
-  final Set<int> deletedSurveyIds;
-  final Set<int> deletedSubjectIds;
+  final List<Map<String, dynamic>> responseStatuses;
 
   factory PullPayload.fromJson(Map<String, dynamic> json) {
     // Sans ce contrôle, une réponse tronquée passerait pour « plus rien n'est
     // affecté à l'enquêteur » et viderait l'appareil.
-    for (final key in const ['zones', 'surveys', 'subjects']) {
+    for (final key in const [
+      'intervention_zones',
+      'surveys',
+      'active_survey_ids',
+      'subjects',
+    ]) {
       if (json[key] is! List) throw ProtocolException('liste « $key » absente');
     }
-    final deleted = asMap(json['deleted']);
-    Set<int> ids(String key) => {
-      for (final id in deleted[key] as List? ?? const []) ?asInt(id),
-    };
     return PullPayload(
       serverTime: asText(json['server_time']),
-      zones: asMapList(json['zones']),
+      isDelta: asBool(json['is_delta']),
+      zones: asMapList(json['intervention_zones']),
       surveys: asMapList(json['surveys']),
+      activeSurveyIds: {
+        for (final id in json['active_survey_ids'] as List) ?asInt(id),
+      },
       subjects: asMapList(json['subjects']),
-      deletedZoneIds: ids('zone_ids'),
-      deletedSurveyIds: ids('survey_ids'),
-      deletedSubjectIds: ids('subject_ids'),
+      responseStatuses: asMapList(json['response_statuses']),
     );
   }
 }
 
-/// Verdict du serveur pour un élément du lot.
+/// Verdict du serveur pour une fiche du lot.
 class PushItemResult {
-  const PushItemResult({required this.status, this.serverId, this.message});
+  const PushItemResult({required this.status, this.message});
 
   final String status;
-  final int? serverId;
   final String? message;
 
-  /// `duplicate` : le lot avait déjà été reçu, seule la réponse s'était perdue.
+  /// `duplicate` : la fiche avait déjà été reçue, seule la réponse s'était
+  /// perdue.
   bool get isAccepted => status == 'synced' || status == 'duplicate';
 
+  /// Panne passagère : la même fiche peut être renvoyée telle quelle.
+  bool get isTemporary => status == 'server_error';
+
   factory PushItemResult.fromJson(Map<String, dynamic> json) {
-    final errors = json['errors'];
-    final details = [
-      ?asText(json['message']),
-      if (errors is Map)
-        for (final MapEntry(:key, :value) in errors.entries)
-          '• $key : ${value is List ? value.join(' ') : value}',
+    // Les messages du serveur nomment déjà la question concernée.
+    final messages = [
+      for (final value in asMap(json['errors']).values)
+        if (value is List) ...value.map((m) => '$m') else '$value',
     ];
     return PushItemResult(
       status: asText(json['status']) ?? '',
-      serverId: asInt(json['id']),
-      message: details.isEmpty ? null : details.join('\n'),
-    );
-  }
-}
-
-class PushResult {
-  const PushResult({required this.subjects, required this.responses});
-
-  /// Par `local_uuid`.
-  final Map<String, PushItemResult> subjects;
-
-  /// Par `client_uuid`.
-  final Map<String, PushItemResult> responses;
-
-  factory PushResult.fromJson(Map<String, dynamic> json) {
-    Map<String, PushItemResult> index(String list, String key) => {
-      for (final item in asMapList(json[list]))
-        '${item[key]}': PushItemResult.fromJson(item),
-    };
-    return PushResult(
-      subjects: index('subjects', 'local_uuid'),
-      responses: index('responses', 'client_uuid'),
+      message: messages.isEmpty ? null : messages.join('\n'),
     );
   }
 }

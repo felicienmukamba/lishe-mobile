@@ -36,10 +36,18 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    // La version 1 n'a jamais parlé qu'au serveur de test : rien à reprendre,
+    // et ses formulaires ne sont pas au format de l'API réelle.
+    onUpgrade: (m, from, to) async {
+      for (final table in allTables.toList().reversed) {
+        await m.deleteTable(table.actualTableName);
+      }
+      await m.createAll();
+    },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
 

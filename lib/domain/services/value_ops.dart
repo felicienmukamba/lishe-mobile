@@ -1,8 +1,8 @@
-import 'dart:convert';
+import '../models/question_condition_model.dart';
 
-/// Comparaisons tolérantes partagées par les conditions et les formules : une
-/// même valeur peut être `1`, `"1"` ou `1.0` selon qu'elle vient du schéma ou
-/// de la saisie.
+/// Comparaisons identiques à celles du serveur
+/// (`app/Support/Forms/ConditionMatcher.php`) : une règle doit donner le même
+/// résultat ici et à la réception, sinon une fiche valide serait refusée.
 
 bool isAnswered(Object? value) => switch (value) {
   null => false,
@@ -17,61 +17,72 @@ num plainNumber(num value) =>
     ? value.toInt()
     : value;
 
-num? toNum(Object? value) => switch (value) {
-  final num v => v.isFinite ? v : null,
-  final bool v => v ? 1 : 0,
-  final String v => num.tryParse(v.trim().replaceAll(',', '.')),
-  _ => null,
-};
+final _numeric = RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$');
 
-bool? toBool(Object? value) => switch (value) {
-  final bool v => v,
-  final num v => v != 0,
-  final String v => switch (v.trim().toLowerCase()) {
-    'true' || '1' || 'yes' || 'oui' => true,
-    'false' || '0' || 'no' || 'non' => false,
+/// Équivalent de `is_numeric` en PHP : « 1,5 » n'est pas un nombre.
+double? parseNumeric(String text) {
+  final trimmed = text.trim();
+  return _numeric.hasMatch(trimmed) ? double.parse(trimmed) : null;
+}
+
+bool conditionMatches(
+  ConditionOperator operator,
+  Object? value,
+  String? rawExpected,
+) {
+  if (operator == ConditionOperator.isAnswered) return isAnswered(value);
+  if (!isAnswered(value)) return operator == ConditionOperator.notEquals;
+  final expected = _normalize(rawExpected ?? '');
+  return switch (operator) {
+    ConditionOperator.equals => _equals(value, expected),
+    ConditionOperator.notEquals => !_equals(value, expected),
+    ConditionOperator.isIn =>
+      expected.split(',').any((item) => _includes(value, item.trim())),
+    ConditionOperator.greaterThan => _compare(value, expected, (a, b) => a > b),
+    ConditionOperator.lessThan => _compare(value, expected, (a, b) => a < b),
+    ConditionOperator.contains =>
+      value is List
+          ? _includes(value, expected)
+          : _normalize(value).toLowerCase().contains(expected.toLowerCase()),
+    ConditionOperator.isAnswered => throw StateError('traité plus haut'),
+  };
+}
+
+bool _compare(
+  Object? value,
+  String expected,
+  bool Function(double, double) test,
+) {
+  final left = switch (value) {
+    final num v => v.toDouble(),
+    final String v => parseNumeric(v),
     _ => null,
-  },
-  _ => null,
+  };
+  final right = parseNumeric(expected);
+  return left != null && right != null && test(left, right);
+}
+
+bool _equals(Object? value, String expected) {
+  if (value is List) return value.length == 1 && _equals(value[0], expected);
+  final text = _normalize(value);
+  final (left, right) = (parseNumeric(text), parseNumeric(expected));
+  return left != null && right != null ? left == right : text == expected;
+}
+
+bool _includes(Object? value, String expected) => value is List
+    ? value.any((item) => _equals(item, expected))
+    : _equals(value, expected);
+
+String _normalize(Object? value) => switch (value) {
+  true || 'true' => '1',
+  false || 'false' => '0',
+  final num v => '${plainNumber(v)}',
+  final String v => v.trim(),
+  _ => '',
 };
 
-bool looseEquals(Object? a, Object? b) {
-  if (a == null || b == null) return false;
-  if (a is List || b is List) {
-    final left = a is List ? a : [a];
-    final right = b is List ? b : [b];
-    return left.length == right.length &&
-        left.every((x) => right.any((y) => looseEquals(x, y)));
-  }
-  if (a is bool || b is bool) return toBool(a) == toBool(b);
-  // Deux chaînes sont des codes : « 01 » et « 1 » restent distincts.
-  if (a is String && b is String) return a.trim() == b.trim();
-  final left = toNum(a);
-  return left != null && left == toNum(b);
-}
-
-/// Négatif, nul ou positif ; `null` si les valeurs ne sont pas comparables.
-/// Les dates ISO (`YYYY-MM-DD`) et heures (`HH:mm`) se comparent comme du texte.
-int? looseCompare(Object? a, Object? b) {
-  final left = toNum(a);
-  final right = toNum(b);
-  if (left != null && right != null) return left.compareTo(right);
-  if (left == null && right == null && a is String && b is String) {
-    return a.compareTo(b);
-  }
-  return null;
-}
-
-/// Liste attendue par l'opérateur `in` : tableau, JSON encodé ou `a,b,c`.
-List<Object?> toValueList(Object? value) {
-  if (value is List) return value;
-  if (value is String) {
-    final text = value.trim();
-    if (text.startsWith('[')) {
-      final decoded = jsonDecode(text);
-      if (decoded is List) return decoded;
-    }
-    return [for (final part in text.split(',')) part.trim()];
-  }
-  return [value];
+/// Au plus 4 décimales, virgule française, sans zéros inutiles.
+String formatNumber(num value) {
+  final rounded = plainNumber(double.parse(value.toStringAsFixed(4)));
+  return '$rounded'.replaceAll('.', ',');
 }

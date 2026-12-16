@@ -10,10 +10,11 @@ void main() {
 
   setUp(() {
     env = TestEnv();
-    env.server.pullBody['zones'] = [
+    env.server.pullBody['intervention_zones'] = [
       {'id': 1, 'name': 'Goma'},
     ];
     env.server.pullBody['surveys'] = [demoSurvey()];
+    env.server.pullBody['active_survey_ids'] = [1];
     env.server.pullBody['subjects'] = [
       {
         'id': 5,
@@ -21,11 +22,19 @@ void main() {
         'display_label': 'Élodie Kahindo',
         'subject_type': 'child',
         'intervention_zone_id': 1,
-        'last_baseline_summary_json': {
-          'response_id': 88,
+        'history': [
+          {
+            'client_uuid': 'b1',
+            'survey_id': 1,
+            'collected_at': '2026-11-01T09:00:00Z',
+          },
+        ],
+        'previous_collection': {
+          'client_uuid': 'b1',
+          'survey_id': 1,
           'collected_at': '2026-11-01T09:00:00Z',
           'items': [
-            {'label': 'Poids', 'value': '8,4 kg'},
+            {'code': 'poids', 'label': 'Poids', 'value': '8,4 kg'},
           ],
         },
       },
@@ -112,6 +121,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('subject-search')), 'elodie');
     await tester.pumpAndSettle();
     await tapText(tester, 'Élodie Kahindo');
+    expect(find.textContaining('Collecte précédente'), findsOneWidget);
     expect(find.text('8,4 kg'), findsOneWidget);
     await tapText(tester, 'Commencer la fiche');
   }
@@ -132,11 +142,12 @@ void main() {
     await tapText(tester, 'Fièvre');
     await tapText(tester, 'Suivant');
 
-    // Contrainte et calcul en direct.
+    // Contrainte, alerte et calcul en direct.
     await type(tester, 'pb', '12');
     expect(find.text('La valeur doit être entre 60 et 250'), findsOneWidget);
     await type(tester, 'pb', '112');
-    expect(find.text('Sévère'), findsOneWidget);
+    expect(find.text('Malnutrition sévère'), findsOneWidget);
+    expect(find.text('11,2 cm'), findsOneWidget);
     await type(tester, 'poids', '7,5');
     await tapText(tester, 'Relever la position');
     expect(find.text('Précision : 6 m'), findsOneWidget);
@@ -165,14 +176,14 @@ void main() {
     await tapText(tester, 'Synchroniser maintenant');
     expect(find.text('Synchronisé (1)'), findsOneWidget);
     final sent = env.server.responses.values.single;
-    expect(sent['parent_response_id'], 88);
-    expect(sent['gps_lat'], -1.6792);
+    expect((sent['subject'] as Map)['external_code'], 'ENF-005');
+    expect((sent['gps'] as Map)['lat'], -1.6792);
     final answers = {
       for (final a in (sent['answers'] as List).cast<Map<String, dynamic>>())
-        a['question_code']: a,
+        a['form_question_id']: a['value'],
     };
-    expect(answers['poids']!['value_number'], 7.5);
-    expect(answers['statut']!['value_text'], 'Sévère');
+    expect(answers[5], 7.5);
+    expect(answers[6], 112);
     await closeApp(tester);
   });
 
@@ -229,9 +240,9 @@ void main() {
     await tester.pumpAndSettle();
     await tapText(tester, 'Synchroniser maintenant');
     await tapText(tester, 'À corriger');
-    expect(find.textContaining('pb : Valeur incohérente.'), findsOneWidget);
+    expect(find.text('Valeur incohérente.'), findsOneWidget);
     await tapText(tester, 'Suivi nutritionnel 1');
-    expect(find.textContaining('pb : Valeur incohérente.'), findsOneWidget);
+    expect(find.text('Valeur incohérente.'), findsOneWidget);
 
     env.server.invalid.clear();
     await tapText(tester, 'Suivant');
@@ -275,9 +286,13 @@ void main() {
       find.byKey(const Key('subject-name')),
       'Baraka Amani',
     );
+    await tester.enterText(find.byKey(const Key('subject-code')), 'ENF-005');
+    await tapText(tester, 'Enregistrer');
+    expect(find.text('Code déjà utilisé par Élodie Kahindo'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('subject-code')), '');
     await tapText(tester, 'Enregistrer');
     expect(find.text('Baraka Amani'), findsOneWidget);
-    expect(await env.responses.countUnsynced(), 2);
+    expect(await env.responses.countUnsynced(), 1);
     await closeApp(tester);
   });
 
@@ -316,12 +331,13 @@ void main() {
     tester,
   ) async {
     await openApp(tester, loggedIn: false);
-    Future<void> login(String password) async {
+    Future<void> login(String password, {required Finder then}) async {
       await tester.enterText(find.byKey(const Key('email')), 'agent@ong.test');
       await tester.enterText(find.byKey(const Key('password')), password);
       await tapOn(tester, find.widgetWithText(FilledButton, 'Se connecter'));
-      // L'empreinte du mot de passe se calcule dans un isolat.
-      for (var i = 0; i < 20; i++) {
+      // L'empreinte du mot de passe se calcule dans un isolat, plus ou moins
+      // vite selon la charge de la machine.
+      for (var i = 0; i < 400 && then.evaluate().isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
@@ -330,9 +346,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await login('mauvais');
-    expect(find.text('Identifiants incorrects.'), findsOneWidget);
-    await login('secret');
+    final error = find.text('E-mail ou mot de passe incorrect.');
+    await login('mauvais', then: error);
+    expect(error, findsOneWidget);
+    await login('secret', then: find.text('Enquêtes disponibles (1)'));
     await reveal(tester, find.text('Enquêtes disponibles (1)'));
     await closeApp(tester);
   });

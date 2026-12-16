@@ -17,7 +17,7 @@ class GpsPoint {
   Map<String, dynamic> toJson() => {
     'lat': latitude,
     'lng': longitude,
-    'accuracy': accuracy,
+    if (accuracy.isFinite) 'accuracy': accuracy,
   };
 
   static GpsPoint? fromJson(Map<String, dynamic> json) {

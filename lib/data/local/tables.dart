@@ -41,20 +41,20 @@ class LocalZones extends Table {
 @DataClassName('SurveyRow')
 class LocalSurveys extends Table {
   IntColumn get id => integer()();
-  IntColumn get organizationId => integer().nullable()();
   TextColumn get title => text()();
   TextColumn get description => text().nullable()();
   TextColumn get domain => text().nullable()();
   TextColumn get surveyType => text()();
   IntColumn get parentSurveyId => integer().nullable()();
-  TextColumn get status => text()();
 
   /// Version proposée aux nouvelles fiches.
   IntColumn get surveyVersionId => integer()();
   IntColumn get versionNumber => integer()();
   TextColumn get schemaSnapshotJson => text()();
   IntColumn get targetSubmissions => integer().nullable()();
-  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  /// Type proposé pour les nouvelles entités (`settings.subject_type`).
+  TextColumn get subjectType => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -77,20 +77,27 @@ class LocalSurveyVersions extends Table {
 @DataClassName('SubjectRow')
 @TableIndex(name: 'idx_subjects_server_id', columns: {#id}, unique: true)
 @TableIndex(name: 'idx_subjects_zone', columns: {#interventionZoneId})
+@TableIndex(name: 'idx_subjects_code', columns: {#externalCode})
 class LocalSubjects extends Table {
   IntColumn get id => integer().nullable()();
 
   /// Clé locale : UUID v4 si créé sur un appareil, sinon `srv-<id>`.
   TextColumn get localUuid => text()();
-  IntColumn get organizationId => integer().nullable()();
-  TextColumn get externalCode => text().nullable()();
+
+  /// Identifie l'entité pour le serveur, qui y rattache les fiches reçues.
+  TextColumn get externalCode => text()();
   TextColumn get displayLabel => text()();
   TextColumn get subjectType => text()();
   IntColumn get interventionZoneId => integer().nullable()();
   TextColumn get metadataJson => text().nullable()();
-  TextColumn get lastBaselineSummaryJson => text().nullable()();
+
+  /// Collectes déjà connues du serveur : `[{client_uuid, collected_at, items}]`.
+  /// `items` n'est présent que sur celle dont le serveur rappelle les valeurs.
+  TextColumn get historyJson => text().nullable()();
+
+  /// Faux tant que la première fiche de cette entité n'est pas reçue : le
+  /// serveur crée les entités à partir des fiches.
   BoolColumn get isSynced => boolean()();
-  TextColumn get syncErrorMessage => text().nullable()();
 
   /// Code + nom en minuscules sans accents, pour la recherche.
   TextColumn get searchText => text()();
@@ -107,10 +114,8 @@ class LocalResponses extends Table {
   IntColumn get surveyId => integer()();
   IntColumn get surveyVersionId =>
       integer().references(LocalSurveyVersions, #id)();
-  IntColumn get subjectId => integer().nullable()();
   TextColumn get subjectLocalUuid =>
       text().nullable().references(LocalSubjects, #localUuid)();
-  IntColumn get parentResponseId => integer().nullable()();
   IntColumn get interventionZoneId => integer().nullable()();
   DateTimeColumn get collectedAt => dateTime()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
@@ -121,6 +126,9 @@ class LocalResponses extends Table {
   /// `draft`, `ready_to_sync`, `syncing`, `synced` ou `error`.
   TextColumn get syncStatus => text()();
   TextColumn get syncErrorMessage => text().nullable()();
+
+  /// Fiche rejetée par un superviseur, à renvoyer comme correction.
+  BoolColumn get isCorrection => boolean().withDefault(const Constant(false))();
 
   /// Section ouverte en dernier, pour reprendre au même endroit.
   IntColumn get lastSectionIndex => integer().withDefault(const Constant(0))();

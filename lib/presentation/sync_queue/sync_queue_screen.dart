@@ -194,10 +194,14 @@ class _ResponseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDeletable = switch (response.status) {
-      SyncStatus.draft || SyncStatus.readyToSync || SyncStatus.error => true,
-      SyncStatus.syncing || SyncStatus.synced => false,
-    };
+    final isDeletable =
+        !response.isCorrection &&
+        switch (response.status) {
+          SyncStatus.draft ||
+          SyncStatus.readyToSync ||
+          SyncStatus.error => true,
+          SyncStatus.syncing || SyncStatus.synced => false,
+        };
     final photos = response.pendingAttachments;
     return Card(
       clipBehavior: Clip.antiAlias,

@@ -5,6 +5,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/services/attachment_store.dart';
 import '../../domain/models/form_question_model.dart';
 import '../../domain/models/gps_point.dart';
+import '../../domain/models/json_utils.dart';
 import '../../domain/models/subject_model.dart';
 import '../../domain/models/survey_model.dart';
 import '../../domain/models/survey_response_model.dart';
@@ -53,13 +54,7 @@ class ResponseRepository {
             clientUuid: uuid,
             surveyId: survey.id,
             surveyVersionId: survey.versionId,
-            subjectId: Value(subject?.id),
             subjectLocalUuid: Value(subject?.localUuid),
-            parentResponseId: Value(
-              survey.type == SurveyType.followup
-                  ? subject?.baselineResponseId
-                  : null,
-            ),
             interventionZoneId: Value(subject?.zoneId ?? zoneId),
             collectedAt: now,
             syncStatus: SyncStatus.draft.wire,
@@ -113,6 +108,7 @@ class ResponseRepository {
       errorMessage: response.syncErrorMessage,
       pendingAttachments: row.read<int>('pending_attachments'),
       lastSectionIndex: response.lastSectionIndex,
+      isCorrection: response.isCorrection,
     );
   }
 
@@ -130,7 +126,8 @@ class ResponseRepository {
     );
   });
 
-  /// Fiches, photos et entités que le serveur n'a pas encore reçues.
+  /// Fiches et photos que le serveur n'a pas encore reçues. Une entité créée
+  /// ici part avec sa fiche : elle n'est pas comptée à part.
   Future<int> countUnsynced() async {
     final row = await _db.customSelect('''
       SELECT
@@ -138,8 +135,7 @@ class ResponseRepository {
         + (SELECT COUNT(*) FROM local_answers a
             JOIN local_responses r ON r.client_uuid = a.response_client_uuid
             WHERE r.sync_status = 'synced' AND a.attachment_uploaded = 0
-              AND a.attachment_local_path IS NOT NULL)
-        + (SELECT COUNT(*) FROM local_subjects WHERE is_synced = 0) AS total
+              AND a.attachment_local_path IS NOT NULL) AS total
       ''').getSingle();
     return row.read<int>('total');
   }
@@ -303,11 +299,80 @@ class ResponseRepository {
       await _db.into(table).insert(companion);
       return null;
     }
-    await (_db.update(
-      table,
-    )..where((t) => t.id.equals(existing.id))).write(companion);
-    return oldPath == encoded.attachment ? null : oldPath;
+    final isSameFile = oldPath == encoded.attachment;
+    await (_db.update(table)..where((t) => t.id.equals(existing.id))).write(
+      // Photo reprise lors d'une correction : elle doit repartir.
+      isSameFile
+          ? companion
+          : companion.copyWith(attachmentUploaded: const Value(false)),
+    );
+    return isSameFile ? null : oldPath;
   }
+
+  /// Dernière collecte de [subject] avant [before], hors [excluding]. Celle
+  /// d'un autre appareil n'a ses valeurs que si le serveur les a transmises.
+  Future<PreviousCollection?> previousOf(
+    SubjectModel subject, {
+    DateTime? before,
+    String? excluding,
+  }) async {
+    bool isEarlier(String uuid, DateTime date) =>
+        uuid != excluding && (before == null || date.isBefore(before));
+    final local = [
+      for (final row
+          in await (_db.select(_db.localResponses)..where(
+                (t) =>
+                    t.subjectLocalUuid.equals(subject.localUuid) &
+                    t.syncStatus.equals(SyncStatus.draft.wire).not(),
+              ))
+              .get())
+        if (isEarlier(row.clientUuid, row.collectedAt)) row,
+    ]..sort((a, b) => a.collectedAt.compareTo(b.collectedAt));
+    final latest = local.lastOrNull;
+    SubjectVisit? remote;
+    for (final visit in subject.history) {
+      if (visit.clientUuid != latest?.clientUuid &&
+          isEarlier(visit.clientUuid, visit.collectedAt) &&
+          !(remote?.collectedAt.isAfter(visit.collectedAt) ?? false)) {
+        remote = visit;
+      }
+    }
+    if (latest == null ||
+        (remote?.collectedAt.isAfter(latest.collectedAt) ?? false)) {
+      return remote == null
+          ? null
+          : PreviousCollection(
+              collectedAt: remote.collectedAt,
+              items: remote.items,
+            );
+    }
+    final version = await (_db.select(
+      _db.localSurveyVersions,
+    )..where((t) => t.id.equals(latest.surveyVersionId))).getSingle();
+    final schema = SurveySchema.fromJson(asMap(version.schemaSnapshotJson));
+    final answers = await loadAnswers(latest.clientUuid, schema);
+    return PreviousCollection(
+      collectedAt: latest.collectedAt,
+      items: [
+        for (final question in schema.questions)
+          if (_summaryOf(question, answers[question.code]) case final text?)
+            (question.label, text),
+      ].take(_summarySize).toList(),
+    );
+  }
+
+  static const _summarySize = 12;
+
+  static String? _summaryOf(FormQuestionModel question, Object? value) =>
+      switch (value) {
+        _ when question.type == QuestionType.photo => null,
+        _ when question.type == QuestionType.longText => null,
+        final bool v => v ? 'Oui' : 'Non',
+        final num v => [formatNumber(v), ?question.unit].join(' '),
+        final List<String> v => v.map(question.optionLabel).join(', '),
+        final String v => question.optionLabel(v),
+        _ => null,
+      };
 
   /// Supprime une fiche que le serveur n'a pas reçue.
   Future<void> delete(String clientUuid) async {
@@ -315,6 +380,7 @@ class ResponseRepository {
         await (_db.delete(_db.localResponses)..where(
               (t) =>
                   t.clientUuid.equals(clientUuid) &
+                  t.isCorrection.equals(false) &
                   t.syncStatus.isIn(_editable),
             ))
             .go();

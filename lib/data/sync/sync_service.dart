@@ -8,10 +8,12 @@ import 'package:flutter/foundation.dart';
 import '../../core/config/app_config.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/services/attachment_store.dart';
+import '../../core/utils/text_normalizer.dart';
 import '../../domain/models/json_utils.dart';
 import '../../domain/models/survey_response_model.dart';
 import '../../domain/models/survey_schema.dart';
 import '../../domain/services/form_engine_service.dart';
+import '../../domain/services/value_ops.dart';
 import '../local/app_database.dart';
 import '../local/zone_mapper.dart';
 import '../remote/api_models.dart';
@@ -123,6 +125,8 @@ class SyncService {
     final cursor = session.lastPullCursor;
     final payload = await _api.pull(lastSyncedAt: cursor);
 
+    final notes = <String>[];
+
     // Un formulaire que cette version de l'application ne sait pas afficher
     // est écarté et signalé, sans bloquer les autres.
     final surveys = <LocalSurveysCompanion>[];
@@ -136,9 +140,11 @@ class SyncService {
     }
 
     await _db.transaction(() async {
-      await _applyZones(payload, isFull: cursor == null);
-      await _applySurveys(payload, surveys, isFull: cursor == null);
-      await _applySubjects(payload, isFull: cursor == null);
+      await _applyZones(payload);
+      await _applySurveys(payload, surveys);
+      notes
+        ..addAll(await _applySubjects(payload))
+        ..addAll(await _applyReviews(payload));
       await _db
           .update(_db.localAuthSession)
           .write(
@@ -155,9 +161,11 @@ class SyncService {
 
     final count =
         payload.zones.length + surveys.length + payload.subjects.length;
-    final summary =
-        '${surveys.length} formulaire(s), ${payload.zones.length} zone(s) et '
-        '${payload.subjects.length} entité(s) mis à jour.';
+    final summary = [
+      '${surveys.length} formulaire(s), ${payload.zones.length} zone(s) et '
+          '${payload.subjects.length} entité(s) mis à jour.',
+      ...notes,
+    ].join('\n');
     return SyncReport(
       direction: SyncDirection.pull,
       outcome: rejected.isEmpty ? SyncOutcome.success : SyncOutcome.partial,
@@ -170,37 +178,31 @@ class SyncService {
   }
 
   LocalSurveysCompanion _surveyFromJson(Map<String, dynamic> json) {
-    final schema = asMap(json['schema_snapshot_json']);
+    final version = asMap(json['version']);
+    final schema = asMap(version['schema']);
     _engine.checkSchema(SurveySchema.fromJson(schema));
+    final settings = asMap(asMap(schema['survey'])['settings']);
+    // Une affectation par zone : l'objectif de l'enquêteur est leur somme.
+    final target = asMapList(json['assignments'])
+        .fold(0, (sum, a) => sum + (asInt(a['target_submissions']) ?? 0));
     return LocalSurveysCompanion.insert(
       id: Value(requireInt(json['id'], 'survey.id')),
-      organizationId: Value(asInt(json['organization_id'])),
       title: asText(json['title']) ?? 'Enquête ${json['id']}',
       description: Value(asText(json['description'])),
       domain: Value(asText(json['domain'])),
       surveyType: asText(json['survey_type']) ?? 'ad_hoc',
       parentSurveyId: Value(asInt(json['parent_survey_id'])),
-      status: asText(json['status']) ?? 'active',
-      surveyVersionId: requireInt(
-        json['survey_version_id'],
-        'survey_version_id',
-      ),
-      versionNumber: asInt(json['version_number']) ?? 1,
+      surveyVersionId: requireInt(version['id'], 'version.id'),
+      versionNumber: asInt(version['version_number']) ?? 1,
       schemaSnapshotJson: jsonEncode(schema),
-      targetSubmissions: Value(asInt(json['target_submissions'])),
-      updatedAt: Value(asDateTime(json['updated_at'])),
+      targetSubmissions: Value(target == 0 ? null : target),
+      subjectType: Value(asText(settings['subject_type'])),
     );
   }
 
-  Future<void> _applyZones(PullPayload payload, {required bool isFull}) async {
+  Future<void> _applyZones(PullPayload payload) async {
     final zones = _db.localZones;
-    if (isFull) {
-      await _db.delete(zones).go();
-    } else {
-      await (_db.delete(
-        zones,
-      )..where((t) => t.id.isIn(payload.deletedZoneIds))).go();
-    }
+    await _db.delete(zones).go();
     await _db.batch(
       (b) =>
           b.insertAllOnConflictUpdate(zones, payload.zones.map(zoneFromJson)),
@@ -209,18 +211,12 @@ class SyncService {
 
   Future<void> _applySurveys(
     PullPayload payload,
-    List<LocalSurveysCompanion> surveys, {
-    required bool isFull,
-  }) async {
+    List<LocalSurveysCompanion> surveys,
+  ) async {
     final table = _db.localSurveys;
-    if (isFull) {
-      final received = {for (final s in payload.surveys) ?asInt(s['id'])};
-      await (_db.delete(table)..where((t) => t.id.isNotIn(received))).go();
-    } else {
-      await (_db.delete(
-        table,
-      )..where((t) => t.id.isIn(payload.deletedSurveyIds))).go();
-    }
+    await (_db.delete(
+      table,
+    )..where((t) => t.id.isNotIn(payload.activeSurveyIds))).go();
     await _db.batch((b) {
       b.insertAllOnConflictUpdate(table, surveys);
       b.insertAllOnConflictUpdate(_db.localSurveyVersions, [
@@ -244,50 +240,61 @@ class SyncService {
     );
   }
 
-  Future<void> _applySubjects(
-    PullPayload payload, {
-    required bool isFull,
-  }) async {
+  /// Renvoie les remarques à montrer à l'enquêteur.
+  Future<List<String>> _applySubjects(PullPayload payload) async {
     final table = _db.localSubjects;
-    final keyById = {
-      for (final row in await (_db.select(
-        table,
-      )..where((t) => t.id.isNotNull())).get())
-        row.id!: row.localUuid,
+    final local = await _db.select(table).get();
+    final byId = {for (final row in local) ?row.id: row};
+    // Entités créées ici : le serveur les a reconnues ou créées d'après leur
+    // code.
+    final byCode = {
+      for (final row in local)
+        if (row.id == null) row.externalCode: row,
     };
     final receivedIds = <int>{};
     final rows = <LocalSubjectsCompanion>[];
+    final notes = <String>[];
     for (final json in payload.subjects) {
       final id = requireInt(json['id'], 'subject.id');
       receivedIds.add(id);
-      final code = asText(json['external_code']);
-      final label = asText(json['display_label']) ?? code ?? 'Entité $id';
+      final code = asText(json['external_code']) ?? 'srv-$id';
+      final label = asText(json['display_label']) ?? code;
+      final known = byId[id] ?? byCode[code];
+      if (known != null &&
+          !known.isSynced &&
+          normalizeForSearch(known.displayLabel) != normalizeForSearch(label)) {
+        notes.add(
+          'Le code $code existe déjà sur le serveur : « ${known.displayLabel} » '
+          'est désormais « $label ». Vérifiez qu\'il s\'agit de la même entité.',
+        );
+      }
       rows.add(
         LocalSubjectsCompanion.insert(
           id: Value(id),
-          localUuid: keyById[id] ?? asText(json['local_uuid']) ?? 'srv-$id',
-          organizationId: Value(asInt(json['organization_id'])),
-          externalCode: Value(code),
+          localUuid: known?.localUuid ?? 'srv-$id',
+          externalCode: code,
           displayLabel: label,
-          subjectType: asText(json['subject_type']) ?? 'beneficiary',
+          subjectType: asText(json['subject_type']) ?? 'household',
           interventionZoneId: Value(asInt(json['intervention_zone_id'])),
-          metadataJson: Value(jsonEncode(asMap(json['metadata_json']))),
-          lastBaselineSummaryJson: Value(
-            jsonEncode(asMap(json['last_baseline_summary_json'])),
-          ),
+          metadataJson: Value(jsonEncode(asMap(json['metadata']))),
+          historyJson: Value(jsonEncode(_historyOf(json))),
           isSynced: true,
-          syncErrorMessage: const Value(null),
           searchText: SubjectRepository.searchTextFor(code, label),
         ),
       );
     }
     await _db.batch((b) => b.insertAllOnConflictUpdate(table, rows));
 
-    final removed =
-        (isFull
-                ? keyById.keys.where((id) => !receivedIds.contains(id))
-                : payload.deletedSubjectIds)
-            .toList();
+    final zoneIds = {for (final zone in payload.zones) ?asInt(zone['id'])};
+    final removed = [
+      for (final row in local)
+        if (row.id case final id?
+            when !receivedIds.contains(id) &&
+                // Les suppressions ne sont pas dans le différentiel, mais une
+                // zone retirée emporte ses entités.
+                (!payload.isDelta || !zoneIds.contains(row.interventionZoneId)))
+          id,
+    ];
     for (final ids in _slices(removed, 500)) {
       // Une entité citée par une fiche locale reste consultable avec elle.
       final used = _db.selectOnly(_db.localResponses)
@@ -297,6 +304,46 @@ class SyncService {
         table,
       )..where((t) => t.id.isIn(ids) & t.localUuid.isNotInQuery(used))).go();
     }
+    return notes;
+  }
+
+  /// Range les valeurs rappelées avec leur collecte : l'historique peut en
+  /// contenir une plus récente, dont le serveur ne donne que la date.
+  static List<Map<String, dynamic>> _historyOf(Map<String, dynamic> json) {
+    final previous = asMap(json['previous_collection']);
+    return [
+      for (final visit in asMapList(json['history']))
+        if (visit['client_uuid'] != previous['client_uuid']) visit,
+      if (previous['client_uuid'] != null) previous,
+    ];
+  }
+
+  /// Une fiche rejetée par un superviseur redevient modifiable ici, avec son
+  /// commentaire, pour être renvoyée comme correction.
+  Future<List<String>> _applyReviews(PullPayload payload) async {
+    var rejected = 0;
+    for (final json in payload.responseStatuses) {
+      if (json['review_status'] != 'rejected') continue;
+      final comment = asText(json['review_comment']);
+      rejected +=
+          await (_db.update(_db.localResponses)..where(
+                (t) =>
+                    t.clientUuid.equals('${json['client_uuid']}') &
+                    t.syncStatus.equals(SyncStatus.synced.wire),
+              ))
+              .write(
+                LocalResponsesCompanion(
+                  syncStatus: Value(SyncStatus.error.wire),
+                  isCorrection: const Value(true),
+                  syncErrorMessage: Value(
+                    comment == null
+                        ? 'Rejetée par le superviseur.'
+                        : 'Rejetée par le superviseur : $comment',
+                  ),
+                ),
+              );
+    }
+    return [if (rejected > 0) '$rejected fiche(s) rejetée(s) à corriger.'];
   }
 
   // --- Push -----------------------------------------------------------------
@@ -306,7 +353,6 @@ class SyncService {
     AppException? interruption;
     try {
       await _pushResponses(tally);
-      await _pushRemainingSubjects(tally);
       await _pushAttachments(tally);
     } on AppException catch (e) {
       // On s'arrête là, mais ce qui a été confirmé avant reste acquis.
@@ -315,11 +361,11 @@ class SyncService {
       interruption = ProtocolException(e.message);
     }
 
-    final sent = tally.responses + tally.subjects + tally.attachments;
+    final sent = tally.responses + tally.attachments;
     final lines = [
       if (sent > 0)
-        '${tally.responses} fiche(s), ${tally.subjects} entité(s) et '
-            '${tally.attachments} photo(s) envoyées.',
+        '${tally.responses} fiche(s) et ${tally.attachments} photo(s) '
+            'envoyées.',
       if (tally.rejected > 0) '${tally.rejected} fiche(s) à corriger.',
       ...tally.problems,
       ?interruption?.message,
@@ -365,35 +411,20 @@ class SyncService {
               ),
             );
     if (responses.isEmpty) return;
-    final subjects =
-        await (_db.select(_db.localSubjects)..where(
-              (t) =>
-                  t.isSynced.equals(false) &
-                  t.localUuid.isIn([
-                    for (final r in responses) ?r.subjectLocalUuid,
-                  ]),
-            ))
-            .get();
 
-    final PushResult result;
+    final Map<String, PushItemResult> results;
     try {
-      result = await _api.push(
-        subjects: [for (final s in subjects) _subjectToJson(s)],
-        responses: [for (final r in responses) await _responseToJson(r)],
-      );
+      results = await _api.push([
+        for (final r in responses) await _responseToJson(r),
+      ]);
     } on ServerException catch (e) {
       await _handleRejectedBatch(responses, e, tally);
       return;
     }
 
     await _db.transaction(() async {
-      await _applySubjectResults(subjects, result, tally);
       for (final response in responses) {
-        await _applyResponseResult(
-          response.clientUuid,
-          result.responses[response.clientUuid],
-          tally,
-        );
+        await _applyResult(response, results[response.clientUuid], tally);
       }
     });
   }
@@ -430,107 +461,49 @@ class SyncService {
     if (isServerFault && ++tally.serverFaults >= 3) throw error;
   }
 
-  Future<void> _applyResponseResult(
-    String uuid,
+  Future<void> _applyResult(
+    ResponseRow response,
     PushItemResult? result,
     _PushTally tally,
   ) async {
-    if (result == null) {
-      tally.problems.add('Une fiche n\'a pas été confirmée par le serveur.');
+    final uuid = response.clientUuid;
+    if (result == null || result.isTemporary) {
+      final message =
+          result?.message ?? 'Réception non confirmée : sera renvoyée.';
+      tally.problems.add(message);
       await _setStatus(
         (t) => t.clientUuid.equals(uuid),
         SyncStatus.readyToSync,
-        message: 'Réception non confirmée : sera renvoyée.',
+        message: message,
       );
       return;
     }
-    if (result.isAccepted) {
-      tally.responses++;
-      await (_db.update(
-        _db.localResponses,
-      )..where((t) => t.clientUuid.equals(uuid))).write(
-        LocalResponsesCompanion(
-          syncStatus: Value(SyncStatus.synced.wire),
-          syncedAt: Value(DateTime.now().toUtc()),
-          syncErrorMessage: const Value(null),
-        ),
+    if (!result.isAccepted) {
+      tally.rejected++;
+      await _setStatus(
+        (t) => t.clientUuid.equals(uuid),
+        SyncStatus.error,
+        message: result.message ?? 'Fiche refusée par le serveur.',
       );
       return;
     }
-    tally.rejected++;
-    await _setStatus(
-      (t) => t.clientUuid.equals(uuid),
-      SyncStatus.error,
-      message: result.message ?? 'Fiche refusée par le serveur.',
+    tally.responses++;
+    await (_db.update(
+      _db.localResponses,
+    )..where((t) => t.clientUuid.equals(uuid))).write(
+      LocalResponsesCompanion(
+        syncStatus: Value(SyncStatus.synced.wire),
+        syncedAt: Value(DateTime.now().toUtc()),
+        syncErrorMessage: const Value(null),
+        isCorrection: const Value(false),
+      ),
     );
-  }
-
-  Future<void> _pushRemainingSubjects(_PushTally tally) async {
-    final subjects = await (_db.select(
-      _db.localSubjects,
-    )..where((t) => t.isSynced.equals(false))).get();
-    for (final batch in _slices(subjects, AppConfig.pushBatchSize)) {
-      final PushResult result;
-      try {
-        result = await _api.push(
-          subjects: [for (final s in batch) _subjectToJson(s)],
-          responses: const [],
-        );
-      } on ServerException catch (e) {
-        // Ne doit pas empêcher l'envoi des photos qui suit.
-        tally.problems.add('Entités : ${e.message}');
-        continue;
-      }
-      await _db.transaction(() => _applySubjectResults(batch, result, tally));
-    }
-  }
-
-  Future<void> _applySubjectResults(
-    List<SubjectRow> subjects,
-    PushResult result,
-    _PushTally tally,
-  ) async {
-    final table = _db.localSubjects;
-    for (final subject in subjects) {
-      final uuid = subject.localUuid;
-      final item = result.subjects[uuid];
-      if (item == null) continue;
-      if (!item.isAccepted || item.serverId == null) {
-        final message = item.message ?? 'Entité refusée par le serveur.';
-        tally.problems.add('${subject.displayLabel} : $message');
-        await (_db.update(table)..where((t) => t.localUuid.equals(uuid))).write(
-          LocalSubjectsCompanion(syncErrorMessage: Value(message)),
-        );
-        continue;
-      }
-      tally.subjects++;
-      final id = item.serverId!;
-      final known = await (_db.select(
-        table,
-      )..where((t) => t.id.equals(id))).getSingleOrNull();
-      // Le serveur a reconnu une entité déjà téléchargée : on fusionne.
-      final isDuplicate = known != null && known.localUuid != uuid;
-      await (_db.update(
-        _db.localResponses,
-      )..where((t) => t.subjectLocalUuid.equals(uuid))).write(
-        LocalResponsesCompanion(
-          subjectId: Value(id),
-          subjectLocalUuid: isDuplicate
-              ? Value(known.localUuid)
-              : const Value.absent(),
-        ),
-      );
-      if (isDuplicate) {
-        await (_db.delete(table)..where((t) => t.localUuid.equals(uuid))).go();
-      } else {
-        await (_db.update(table)..where((t) => t.localUuid.equals(uuid))).write(
-          LocalSubjectsCompanion(
-            id: Value(id),
-            isSynced: const Value(true),
-            syncErrorMessage: const Value(null),
-          ),
-        );
-      }
+    if (response.subjectLocalUuid case final subject?) {
+      // Le serveur l'a créée avec la fiche ; son identifiant viendra au
+      // prochain téléchargement.
+      await (_db.update(_db.localSubjects)
+            ..where((t) => t.localUuid.equals(subject)))
+          .write(const LocalSubjectsCompanion(isSynced: Value(true)));
     }
   }
 
@@ -563,7 +536,6 @@ class SyncService {
         await _api.uploadAttachment(
           clientUuid: answer.responseClientUuid,
           questionId: answer.questionId,
-          questionCode: answer.questionCode,
           file: file,
         );
       } on ServerException catch (e) {
@@ -577,47 +549,61 @@ class SyncService {
     }
   }
 
-  Map<String, Object?> _subjectToJson(SubjectRow row) => {
-    'local_uuid': row.localUuid,
-    'external_code': row.externalCode,
-    'display_label': row.displayLabel,
-    'subject_type': row.subjectType,
-    'intervention_zone_id': row.interventionZoneId,
-    'metadata_json': asMap(row.metadataJson),
-  };
-
   Future<Map<String, Object?>> _responseToJson(ResponseRow row) async {
     final answers = await (_db.select(
       _db.localAnswers,
     )..where((t) => t.responseClientUuid.equals(row.clientUuid))).get();
     final subjectUuid = row.subjectLocalUuid;
+    final subject = subjectUuid == null
+        ? null
+        : await (_db.select(
+            _db.localSubjects,
+          )..where((t) => t.localUuid.equals(subjectUuid))).getSingle();
     return {
       'client_uuid': row.clientUuid,
       'survey_id': row.surveyId,
       'survey_version_id': row.surveyVersionId,
-      'subject_id': row.subjectId,
-      // `srv-…` n'a de sens que sur cet appareil.
-      'subject_local_uuid': subjectUuid?.startsWith('srv-') ?? true
-          ? null
-          : subjectUuid,
-      'parent_response_id': row.parentResponseId,
       'intervention_zone_id': row.interventionZoneId,
-      'collected_at': row.collectedAt.toUtc().toIso8601String(),
-      'gps_lat': row.gpsLat,
-      'gps_lng': row.gpsLng,
-      'gps_accuracy': row.gpsAccuracy,
+      'collected_at': _withOffset(row.collectedAt),
+      if (row.isCorrection) 'is_correction': true,
+      if (row.gpsLat != null && row.gpsLng != null)
+        'gps': {
+          'lat': row.gpsLat,
+          'lng': row.gpsLng,
+          'accuracy': row.gpsAccuracy,
+        },
+      if (subject != null)
+        'subject': {
+          'external_code': subject.externalCode,
+          'display_label': subject.displayLabel,
+          'subject_type': subject.subjectType,
+        },
+      // Le serveur relie lui-même un suivi à l'évaluation précédente du sujet,
+      // même si elle vient d'un autre appareil.
       'answers': [
         for (final a in answers)
-          {
-            'question_id': a.questionId,
-            'question_code': a.questionCode,
-            'value_text': a.valueText,
-            'value_number': a.valueNumber,
-            'value_json': decodeJsonField(a.valueJson),
-            'has_attachment': a.attachmentLocalPath != null,
-          },
+          {'form_question_id': a.questionId, 'value': _answerValue(a)},
       ],
     };
+  }
+
+  /// Booléen en 0/1 ; photo : simple annonce, le fichier suit à part.
+  static Object? _answerValue(AnswerRow row) => switch (row) {
+    AnswerRow(:final valueJson?) => decodeJsonField(valueJson),
+    AnswerRow(:final valueNumber?) => plainNumber(valueNumber),
+    AnswerRow(:final valueText?) => valueText,
+    _ => row.attachmentLocalPath?.split('/').last,
+  };
+
+  /// Avec le décalage horaire : « le jour de la collecte » n'a de sens qu'à
+  /// l'heure locale.
+  static String _withOffset(DateTime date) {
+    final local = date.toLocal();
+    final minutes = local.timeZoneOffset.inMinutes;
+    String pad(int n) => '$n'.padLeft(2, '0');
+    return '${local.toIso8601String().split('.').first}'
+        '${minutes < 0 ? '-' : '+'}'
+        '${pad(minutes.abs() ~/ 60)}:${pad(minutes.abs() % 60)}';
   }
 
   Future<void> _setStatus(
@@ -640,7 +626,6 @@ class SyncService {
 
 class _PushTally {
   int responses = 0;
-  int subjects = 0;
   int attachments = 0;
   int rejected = 0;
   int serverFaults = 0;
