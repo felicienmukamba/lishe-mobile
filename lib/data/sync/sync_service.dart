@@ -144,6 +144,7 @@ class SyncService {
       await _applySurveys(payload, surveys);
       notes
         ..addAll(await _applySubjects(payload))
+        ..addAll(await _followServerSubjects(payload))
         ..addAll(await _applyReviews(payload));
       await _db
           .update(_db.localAuthSession)
@@ -245,8 +246,7 @@ class SyncService {
     final table = _db.localSubjects;
     final local = await _db.select(table).get();
     final byId = {for (final row in local) ?row.id: row};
-    // Entités créées ici : le serveur les a reconnues ou créées d'après leur
-    // code.
+    // Entités créées ici : le serveur les reconnaît à leur code.
     final byCode = {
       for (final row in local)
         if (row.id == null) row.externalCode: row,
@@ -259,14 +259,22 @@ class SyncService {
       receivedIds.add(id);
       final code = asText(json['external_code']) ?? 'srv-$id';
       final label = asText(json['display_label']) ?? code;
-      final known = byId[id] ?? byCode[code];
-      if (known != null &&
-          !known.isSynced &&
-          normalizeForSearch(known.displayLabel) != normalizeForSearch(label)) {
-        notes.add(
-          'Le code $code existe déjà sur le serveur : « ${known.displayLabel} » '
-          'est désormais « $label ». Vérifiez qu\'il s\'agit de la même entité.',
-        );
+      var known = byId[id];
+      if (byCode[code] case final created? when known == null) {
+        // Un libellé égal au code signifie que le serveur n'a pas de nom.
+        if (label == code ||
+            normalizeForSearch(created.displayLabel) ==
+                normalizeForSearch(label)) {
+          known = created;
+        } else if (!created.isSynced) {
+          // Peut-être deux personnes : on ne les confond pas ici, pour que la
+          // fiche parte avec le nom saisi et que le serveur voie le conflit.
+          notes.add(
+            'Le code $code est déjà celui de « $label » sur le serveur. '
+            '« ${created.displayLabel} » reste à part : corrigez son code s\'il '
+            'est faux, sinon un superviseur vérifiera la fiche.',
+          );
+        }
       }
       rows.add(
         LocalSubjectsCompanion.insert(
@@ -303,6 +311,75 @@ class SyncService {
       await (_db.delete(
         table,
       )..where((t) => t.id.isIn(ids) & t.localUuid.isNotInQuery(used))).go();
+    }
+    return notes;
+  }
+
+  /// Rattache les fiches envoyées à l'entité que le serveur leur a donnée : un
+  /// superviseur a pu en choisir une autre quand deux personnes ont reçu le même
+  /// code. Sans cela, les visites suivantes repartiraient sous l'ancien code.
+  Future<List<String>> _followServerSubjects(PullPayload payload) async {
+    final subjects = _db.localSubjects;
+    final responses = _db.localResponses;
+    final notes = <String>[];
+    for (final json in payload.responseStatuses) {
+      final code = asText(json['subject_external_code']);
+      if (code == null) continue;
+      final row =
+          await (_db.select(responses).join([
+                innerJoin(
+                  subjects,
+                  subjects.localUuid.equalsExp(responses.subjectLocalUuid),
+                ),
+              ])..where(responses.clientUuid.equals('${json['client_uuid']}')))
+              .getSingleOrNull();
+      if (row == null) continue;
+      final from = row.readTable(subjects);
+      final isSameCode = from.externalCode == code;
+      // Conflit de code non tranché : les deux entités restent distinctes.
+      final isUndecided = const {
+        'flagged',
+        'rejected',
+      }.contains(json['review_status']);
+      if (isSameCode && (from.id != null || isUndecided)) continue;
+      final to =
+          await (_db.select(subjects)
+                ..where((t) => t.externalCode.equals(code) & t.id.isNotNull())
+                ..limit(1))
+              .getSingleOrNull();
+      if (to == null) continue;
+
+      final link = LocalResponsesCompanion(
+        subjectLocalUuid: Value(to.localUuid),
+      );
+      await (_db.update(responses)
+            ..where((t) => t.clientUuid.equals('${json['client_uuid']}')))
+          .write(link);
+      if (from.id == null) {
+        // Entité provisoire : ses fiches pas encore envoyées suivent, les autres
+        // ont leur propre statut.
+        await (_db.update(responses)..where(
+              (t) =>
+                  t.subjectLocalUuid.equals(from.localUuid) &
+                  t.syncStatus.equals(SyncStatus.synced.wire).not(),
+            ))
+            .write(link);
+        final used = _db.selectOnly(responses)
+          ..addColumns([responses.subjectLocalUuid])
+          ..where(responses.subjectLocalUuid.isNotNull());
+        await (_db.delete(subjects)..where(
+              (t) =>
+                  t.localUuid.equals(from.localUuid) &
+                  t.localUuid.isNotInQuery(used),
+            ))
+            .go();
+      }
+      if (!isSameCode) {
+        notes.add(
+          'Fiche de « ${from.displayLabel} » (${from.externalCode}) rattachée '
+          'par un superviseur à « ${to.displayLabel} » ($code).',
+        );
+      }
     }
     return notes;
   }

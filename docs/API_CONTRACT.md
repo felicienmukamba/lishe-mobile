@@ -31,7 +31,8 @@ Révoque le jeton courant.
   items[{code, label, value}]}`, valeurs déjà mises en forme. `history` peut
   contenir une collecte plus récente : l'application n'en montre alors que la
   date.
-- `response_statuses[]` : `client_uuid, review_status, review_comment`. Une fiche
+- `response_statuses[]` : `client_uuid, review_status, review_comment,
+  subject_external_code`. Une fiche
   `rejected` redevient modifiable sur le téléphone, avec le commentaire.
 
 ### Formulaire (`surveys[].version.schema`)
@@ -58,6 +59,10 @@ answers[{form_question_id, value}]`.
 Le serveur crée ou retrouve l'entité par `external_code` et rattache lui-même le
 suivi à l'évaluation de base. Sans code saisi, le téléphone en génère un
 (`TEL-` suivi de 12 caractères).
+
+Si le code appartient déjà à une personne de nom nettement différent, la fiche
+est acceptée et marquée `flagged`. Le téléphone garde les deux entités séparées
+jusqu'à la décision du superviseur, puis suit `subject_external_code`.
 
 `results[].status` :
 - `synced`, `duplicate` : fiche confirmée ;

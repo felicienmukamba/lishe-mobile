@@ -272,22 +272,123 @@ void main() {
       );
     });
 
-    test('code déjà pris sur le serveur : signalé, fiche gardée', () async {
-      final subjects = server.pullBody['subjects'];
-      server.pullBody['subjects'] = <Object>[];
-      await pull();
-      final subject = await env.subjects.create(
-        displayLabel: 'Baraka',
-        subjectType: 'child',
-        externalCode: 'ENF-005',
-      );
-      final uuid = await readyResponse(subject: subject);
-      server.pullBody['subjects'] = subjects;
-      final report = await pull();
-      expect(report.message, contains('Le code ENF-005 existe déjà'));
-      expect(await env.subjects.search(''), hasLength(1));
-      expect((await env.responses.find(uuid))!.subjectLabel, 'Élodie Kahindo');
+    group('code déjà pris par une autre personne :', () {
+      late SubjectModel baraka;
+      late String uuid;
+
+      /// Baraka est créé hors ligne avec le code d'Élodie, puis le téléphone
+      /// découvre Élodie avant d'avoir envoyé la fiche.
+      setUp(() async {
+        final subjects = server.pullBody['subjects'];
+        server.pullBody['subjects'] = <Object>[];
+        await pull();
+        baraka = await env.subjects.create(
+          displayLabel: 'Baraka',
+          subjectType: 'child',
+          externalCode: 'ENF-005',
+        );
+        uuid = await readyResponse(subject: baraka);
+        server.pullBody['subjects'] = subjects;
+        final report = await pull();
+        expect(report.message, contains('déjà celui de « Élodie Kahindo »'));
+      });
+
+      Future<SyncReport> pullStatus(String review, String code) {
+        server.pullBody['response_statuses'] = [
+          {
+            'client_uuid': uuid,
+            'survey_id': 1,
+            'review_status': review,
+            'review_comment': null,
+            'subject_external_code': code,
+          },
+        ];
+        return pull();
+      }
+
+      Future<List<String>> names() async => [
+        for (final s in await env.subjects.search('')) s.displayLabel,
+      ];
+
+      test('la fiche part avec le nom saisi', () async {
+        await env.sync.push();
+        final sent = server.responses[uuid]!['subject'] as Map;
+        expect(sent['external_code'], 'ENF-005');
+        expect(sent['display_label'], 'Baraka');
+        // Tant que personne n'a tranché, les deux restent distincts.
+        await pullStatus('flagged', 'ENF-005');
+        expect(await names(), ['Baraka', 'Élodie Kahindo']);
+        expect((await env.responses.find(uuid))!.subjectLabel, 'Baraka');
+      });
+
+      test('même personne selon le serveur : les deux fusionnent', () async {
+        await env.sync.push();
+        await pullStatus('approved', 'ENF-005');
+        expect(await names(), ['Élodie Kahindo']);
+        expect(
+          (await env.responses.find(uuid))!.subjectLabel,
+          'Élodie Kahindo',
+        );
+      });
+
+      test('rattachée à un nouveau dossier : les visites suivent', () async {
+        await env.sync.push();
+        final next = await readyResponse(subject: baraka);
+        (server.pullBody['subjects'] as List).add({
+          'id': 91,
+          'external_code': 'ENF-005-2',
+          'display_label': 'Baraka',
+          'subject_type': 'child',
+          'intervention_zone_id': 1,
+          'history': <Object>[],
+        });
+        final report = await pullStatus('flagged', 'ENF-005-2');
+        expect(report.message, contains('« Baraka » (ENF-005-2)'));
+        expect(await names(), ['Baraka', 'Élodie Kahindo']);
+
+        await env.sync.push();
+        final sent = server.responses[next]!['subject'] as Map;
+        expect(sent['external_code'], 'ENF-005-2');
+
+        // Un second téléchargement ne change plus rien.
+        final again = await pullStatus('flagged', 'ENF-005-2');
+        expect(again.message, isNot(contains('rattachée')));
+      });
     });
+
+    test(
+      'fiche saisie sur la mauvaise entité : elle seule est déplacée',
+      () async {
+        (server.pullBody['subjects'] as List).add({
+          'id': 6,
+          'external_code': 'ENF-006',
+          'display_label': 'Amani',
+          'subject_type': 'child',
+          'intervention_zone_id': 1,
+          'history': <Object>[],
+        });
+        await pull();
+        final elodie = (await env.subjects.search('elodie')).single;
+        final moved = await readyResponse(subject: elodie);
+        final kept = await readyResponse(subject: elodie);
+        await env.sync.push();
+        server.pullBody['response_statuses'] = [
+          {
+            'client_uuid': moved,
+            'review_status': 'rejected',
+            'subject_external_code': 'ENF-006',
+          },
+        ];
+        await pull();
+        final response = (await env.responses.find(moved))!;
+        expect(response.subjectLabel, 'Amani');
+        expect(response.status, SyncStatus.error);
+        expect(
+          (await env.responses.find(kept))!.subjectLabel,
+          'Élodie Kahindo',
+        );
+      },
+    );
   });
 
   group('Push', () {
